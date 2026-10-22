@@ -197,6 +197,37 @@ typedef struct {
      * time base the machine's copy of it is on.
      */
     uint16_t rec_x;     /* the record's X at the emission this part came from */
+    /* THE MACHINE'S OWN COLUMN FOR THIS SPRITE: the game's accumulator minus
+     * the `$84A1` bias of 4, i.e. the OAM X the game would have written.
+     *
+     * It is the column the PPU drew this sprite at, and the machine's copy of
+     * it is FROZEN there until the game rewrites the entry. The margin's own
+     * placement is a different number -- `rec_x + dx - scroll - 4`, the part's
+     * WORLD position put through the frame's scroll -- and the two differ by
+     * (the camera at the emission) minus (the scroll now). That difference is
+     * one camera step (6-7 columns) on the frames where the camera has stepped
+     * since the emission, and research.md 35 leaves it open: ~400 parts of it.
+     *
+     * It matters for two questions that are asked at a column:
+     *
+     *  - "did the machine paint this sprite?" -- the ownership map is in the
+     *    machine's SCREEN columns, so it has to be asked where the machine
+     *    painted, which is here and not at the margin's placement. Asked at the
+     *    margin's placement it reads "free" for a sprite the machine is
+     *    holding, and the margin keeps drawing a second copy of it.
+     *
+     *  - "which columns does this part fill in the revealed band?" -- the band
+     *    is screen columns 0-7, and a sprite standing in it has a machine's
+     *    copy at a KNOWN column. The margin's copy of it is a completion of
+     *    that copy, so it belongs at the same column; the blit then clips it
+     *    to the columns the machine left, which is what the band is.
+     *
+     * Measured 2026-10-22, a played capture: the ball's left half was held by
+     * the machine at OAM X 7 and the margin drew its own copy at column 0 --
+     * seven columns away, and one row off, so the player saw two half-balls
+     * instead of one. The camera had stepped 161 -> 168 since the emission.
+     */
+    int16_t oam_x;       /* the machine's own column for this sprite */
     int16_t y;          /* screen row of the sprite's FIRST line, from $06/$07 */
     uint8_t tile;
     uint8_t attr;
@@ -207,6 +238,9 @@ typedef struct {
                          * `keyed`; see the site split below. */
     uint8_t keyed;      /* 1 = identified by `id`, 0 = by (dx,row) */
     long b;             /* the sprite LIST that last emitted this part */
+    uint8_t stale;      /* consecutive prune passes the machine has still not
+                         * painted a CLAIMED part's cell. See
+                         * SDB_MARGIN_CLAIM_STALE. */
 } SdbMargin;
 
 /* The two emitter sites, which cull identically but store their tile and
@@ -217,6 +251,13 @@ typedef struct {
 /* The game's Y accumulator to a screen row: first line = $EC - Y16. See
  * sdb_margin_capture. */
 #define SDB_MARGIN_Y0 236
+
+/* The in-cull solo claim's window, in columns and rows. Two solos per object
+ * exist and sit 8 apart (the damage-digit pair), so the column window must be
+ * wider than 8; a fossil from another flight sits far outside any of this.
+ * See the in-cull solo sweep in sdb_margin_capture. */
+#define SDB_MARGIN_SOLO_WIN_X 16
+#define SDB_MARGIN_SOLO_WIN_ROW 2
 
 /* The camera the emitter subtracts ($821E: SEC / SBC $C3 / SBC $C4). */
 #define SDB_CAM_LO 0x00C3u
@@ -311,6 +352,17 @@ static int sdb_ws_margin_shift(int prow, int origin);
 static long s_frame;                     /* frame counter, for the trace */
 static long s_cap_from = -1, s_cap_to;   /* SDB_TRACE_CAPTURES=<from>-<to> */
 static int s_trace;                    /* SDB_TRACE=1: per-frame trace */
+/* SDB_TRACE_PARTS=1 enriches the sdbw entries with each part's stored state
+ * (keyed flag, part id, own flag, oam_x, dx, rec_x) and each object's bookkeeping
+ * (build, pruned, claimed, seen), plus a per-frame camera line. It does not
+ * change the SDB_TRACE_CAPTURES shapes the gates parse: every added token sits
+ * BETWEEN the `[oN:x,y,tZZ]` substrings, and `tools/widescreen/margin_track.py`
+ * scans for those substrings anywhere on the line, so a plain trace stays
+ * parse-identical and an enriched one still audits. */
+static int s_trace_parts;              /* SDB_TRACE_PARTS=1: per-part state */
+#define SDB_TRACE_PARTS (s_trace_parts)
+/* one macro so every call site reads the same flag the same way; the value is
+ * a variable set once at session start from the environment. */
 
 /* SDB_TRACE_CAPTURES NARROWS A TRACE. IT DOES NOT START ONE.
  *
@@ -341,6 +393,27 @@ static long s_margin_lost;          /* captures dropped on the per-object limit 
 static long s_margin_off_edge;      /* sprites the game culled */
 static long s_margin_cleared;       /* parts withheld: the game's OAM page was cleared */
 static long s_margin_stale;         /* objects stood down: the game stopped emitting them */
+static long s_margin_last_cap = -1; /* the frame ANY object was last captured. THE STAND-DOWN
+                                     * IS GLOBAL FRESHNESS PLUS THE PER-OBJECT HIDDEN RULE:
+                                     * a court object the game parks off its display list
+                                     * (`seen` stalls) must keep being drawn while the game
+                                     * as a whole is still playing, and the whole margin
+                                     * must fall silent when the game stops emitting
+                                     * anything. Measured on a played capture: every idle
+                                     * character's own 240 elapsed between 661 and 703 and
+                                     * the margin emptied over a live match -- the
+                                     * "662-704" vanish in the report. */
+/* An unconfirmed claim dies. The prune asks the ownership map every pass for a
+ * claimed part and keeps it while the machine has still not painted its
+ * cell; a claim the machine NEVER confirms (the sprite was emitted and then
+ * dropped by the guest's own 64-sprite budget, or the claim was one frame of a
+ * pose the game retired) is a ghost the margin keeps painted at one spot for
+ * as long as the object lives -- measured objects 2, 4, 5, 7 holding claimed
+ * parts on 430+ consecutive prune passes with the map reading free, on the
+ * replay of the very report that named them. Sixteen passes is far past the
+ * machine's own catch-up (one to two presents) and shorter than any visible
+ * blip. */
+#define SDB_MARGIN_CLAIM_STALE 16
 static long s_margin_frames;        /* frames the trace counted */
 static int  s_margin_on;            /* feature active */
 static int  s_margin_captured;      /* a capture fired this frame */
@@ -422,6 +495,47 @@ static int  s_margin_peak;          /* most sprites painted in one frame */
  * separation to find. This one does. */
 #define SDB_MARGIN_STALE 240
 
+/* HOW LONG THE GAME MAY BE SILENT ABOUT AN OBJECT IT HAS HIDDEN.
+ *
+ * The general rule above cannot see this case, and the case is the common one
+ * in play: a hidden object is not being emitted because the game has retired
+ * it, and the margin goes on drawing it for 240 frames.
+ *
+ * "HIDDEN" IS THE GAME'S OWN WORD FOR IT. The display record's byte 0 is the
+ * object's state byte `$43`, and research 2.1's gate reads exactly
+ * `($43 & $70) == $20`: the game refuses to put such an object on its display
+ * list, and the flicker mod overrides all three of those gates precisely so
+ * the object keeps being emitted -- that is the whole of the second flicker
+ * fix. So a HIDDEN object is one the game is currently declining to show.
+ *
+ * There are two kinds, and they are nothing alike:
+ *
+ *  - THE BLINK. The game hides ONE object at a time for four frames out of
+ *    every nine, rotating which object it is, and the flicker mod draws it
+ *    anyway so the player does not see it blink. Measured over a played
+ *    capture (2026-10-22, 4408 frames): objects 3, 4, 5 and 9 carry the bit
+ *    in runs of EXACTLY FOUR FRAMES, 4-in-9, and the game re-emits each of
+ *    them every four frames throughout, so they are never silent for long.
+ *
+ *  - THE RETIREMENT. The same bit, held for hundreds of frames. Measured on
+ *    the same capture: the BALL (object 12) carries `($43 & $70) == $20` from
+ *    frame 880 to frame 1396 -- 517 frames, the only long hidden period in
+ *    the whole capture -- and the game stops emitting it at 933. The margin
+ *    went on drawing the ball, from a capture made 512 frames earlier, for
+ *    240 frames after the game had stopped emitting it: a ball on the right
+ *    edge of the court that the guest no longer has.
+ *
+ * So the two are separated by the SILENCE, not by the bit: a hidden object
+ * the game is still emitting is the blink, and a hidden object the game has
+ * stopped emitting is retired. Sixteen frames is four blinks' worth of
+ * silence -- measured, the blink never exceeds one build of it -- and the
+ * retirement is 32 times that.
+ *
+ * A VISIBLE object that stops being emitted is a different thing (a
+ * between-rounds screen, the whole roster going quiet) and keeps the 240
+ * frames above. */
+#define SDB_MARGIN_HIDDEN_STALE 16
+
 typedef struct {
     SdbMargin parts[SDB_MARGIN_PARTS];
     int n;
@@ -429,6 +543,9 @@ typedef struct {
     uint8_t id0, id1;  /* record bytes 0-1 at capture: the object identity */
     long build;        /* the sprite list these parts belong to */
     long pruned;       /* the build sdb_ws_prune_margin last retired against */
+    int claimed;       /* the game took a part over since the last prune, and
+                        * the prune has to run again to see whether the
+                        * machine's picture has caught up with it */
 } SdbMarginObj;
 
 static SdbMarginObj s_margin_obj[SDB_MARGIN_OBJECTS + 1];  /* +1 = discard bin */
@@ -850,6 +967,30 @@ static int sdb_world_match(int world, int row, uint8_t tile, int scroll,
  * last emitted it, on the frame's own scroll -- which is the machine's basis
  * for the copy of it that the PPU is drawing, without giving up the margin's
  * own scroll-relative placement for the objects only it draws. */
+/* THE SCROLL A MARGIN SPRITE IS PLACED WITH.
+ *
+ * Sprites are not scrolled per row by the machine. OAM X is absolute: the game
+ * writes it from the court camera ($C3/$C4) wherever the sprite sits, and the
+ * PPU draws that column on every row. The per-row scroll IS the right basis
+ * for a court-row part (rows 48-239 hold the camera), but a part whose row
+ * lands inside the skyline band (rows 0-47, scroll 0 -- the game's own
+ * mid-frame split) made the placement read scroll 0 while the machine still
+ * placed the sprite at OAM X: the copy landed the whole camera-width right of
+ * the machine's.
+ *
+ * MEASURED on the played capture the mechanism lives on: the ball's claimed
+ * tiles at y16 = 224 sit at rows 12-28, inside the band, and were drawn at
+ * sx = oam_x + 92 (camera 92, scroll 0) -- the pair at (147,12)/(139,12) the
+ * report shows -- instead of at OAM X beside the machine's own copy. A row
+ * inside the court band reads the camera either way, so this is a no-op for
+ * every part below row 48 and the only change is the band's. */
+#define SDB_MARGIN_SCROLL_ROW 160
+static int sdb_margin_scroll_for(int prow)
+{
+    (void)prow;
+    return cyc_render_line_scroll_x(SDB_MARGIN_SCROLL_ROW);
+}
+
 static int sdb_margin_col(const SdbMargin *m, int scroll)
 {
     return (int)m->rec_x + m->dx - scroll - 4;
@@ -918,7 +1059,7 @@ static int sdb_object_delta(const SdbMarginObj *ob, int *row_corr)
         /* THE PART'S SCREEN COLUMN, on whichever basis this object is on.
          * See sdb_margin_col: the game's own placement when the machine drew
          * part of this character, the live world position when it did not. */
-        int scroll = cyc_render_line_scroll_x(prow);
+        int scroll = sdb_margin_scroll_for(prow); /* sprites are placed from the camera, not the row: FIX D */
         int sx = sdb_margin_col(m, scroll);
         if (sx >= 8 && sx <= 251) { *row_corr = 0; return 0; }
         int dc, dr;
@@ -995,6 +1136,12 @@ static int sdb_margin_capture(uint16_t addr)
      * true one all along; only the field the code kept was wrong. */
     if (s_margin_cur_obj >= 0 && s_margin_cur_obj < SDB_MARGIN_OBJECTS)
         s_margin_obj[s_margin_cur_obj].seen = s_frame;
+    /* And the GLOBAL freshness: the stand-down's non-hidden half is "the game
+     * stopped emitting ANYTHING", so the gate has to know when any object was
+     * last captured. Guarded like `seen`, so the cursor-pin and out-of-range
+     * slots (no margin object) cannot keep a menu alive forever. */
+    if (s_margin_cur_obj >= 0 && s_margin_cur_obj < SDB_MARGIN_OBJECTS)
+        s_margin_last_cap = s_frame;
 
     /* A DIFFERENT OBJECT NOW HOLDS THIS SLOT: throw away what the previous one
      * left behind.
@@ -1162,11 +1309,39 @@ static int sdb_margin_capture(uint16_t addr)
                           | (cyc_mod_peek((uint16_t)(s_margin_rec + 4)) << 8));
             int ccam = (int)(cyc_mod_peek(SDB_CAM_LO) | (cyc_mod_peek(SDB_CAM_HI) << 8));
             uint16_t at = (uint16_t)(SDB_OAM_BASE + cur);
+            SdbMargin *hit = NULL;
             for (int i = 0; i < o->n; i++)
                 if (o->parts[i].keyed && o->parts[i].id == widx) {
                     SdbMargin *m = &o->parts[i];
+                    hit = m;
                     m->own = 1;
                     m->b = s_margin_build;
+                    m->stale = 0;   /* a fresh emission is a fresh claim; see
+                                     * SDB_MARGIN_CLAIM_STALE in the prune */
+                    /* AND THE PRUNE HAS TO RUN BECAUSE OF IT.
+                     *
+                     * The prune retires the parts the machine has taken over, and
+                     * it only ran when this object's BUILD changed -- which
+                     * happens in the culled path below and in NOBODY else. So a
+                     * part the game claimed (here) was never tested against the
+                     * machine's picture, and the margin kept a second copy of a
+                     * sprite the machine was already drawing.
+                     *
+                     * MEASURED on a played capture: the ball was emitted at
+                     * frame 1930 with its accumulators 71/63/71/63 -- ON SCREEN
+                     * (the camera was at 40, so the machine drew it at native
+                     * 59-67) -- and the game never emitted it again. The margin's
+                     * copy of those four tiles was claimed, never retired, and
+                     * went on being drawn for 124 frames, sliding left across the
+                     * screen as the camera panned. That is the "a stale ball
+                     * forming on the left" in the report.
+                     *
+                     * The flag stays set while the object still holds a part the
+                     * machine has taken over, because the machine's picture is a
+                     * build behind the claim: the first answer can be "not yet",
+                     * and the question has to be asked again. See
+                     * sdb_ws_prune_margin. */
+                    o->claimed = 1;
                     /* TAKE THE FRESH GEOMETRY, NOT JUST THE CLAIM.
                      *
                      * The game has just told us exactly where it drew this
@@ -1188,11 +1363,105 @@ static int sdb_margin_capture(uint16_t addr)
                     /* The anchor, refreshed with the rest of the geometry:
                      * this emission's record X. See SdbMargin. */
                     m->rec_x = (uint16_t)rcx;
+                    /* And the machine's own column for this sprite, which the
+                     * game is telling us here: it emitted the sprite INSIDE its
+                     * cull, so the PPU drew it at accumulator - 4 and that is
+                     * where its copy is. See SdbMargin.oam_x. */
+                    m->oam_x = (int16_t)(x - 4);
                     m->y = (int16_t)(SDB_MARGIN_Y0 - y);
                     m->tile = cyc_mod_peek((uint16_t)(at + 1));
                     m->attr = cyc_mod_peek((uint16_t)(at + 2));
                     break;
                 }
+            if (SDB_TRACE_PARTS && s_margin_cur_obj >= 0) {
+                if (hit)
+                    fprintf(stderr, "sdbm f=%ld obj=%d claim $4D=%d MATCH "
+                                    "was-own=%d was-b=%ld\n",
+                            s_frame, s_margin_cur_obj, widx, hit->own,
+                            (long)hit->b);
+                else {
+                    int nk = 0;
+                    for (int i = 0; i < o->n; i++)
+                        if (o->parts[i].keyed) nk++;
+                    fprintf(stderr, "sdbm f=%ld obj=%d claim $4D=%d MISS "
+                                    "(keyed %d of %d)\n",
+                            s_frame, s_margin_cur_obj, widx, nk, o->n);
+                }
+            }
+        }
+        /* THE SOLO EMISSION, THE IN-CULL SIDE.
+         *
+         * $8302's captures were handled only below, on the CULLED side:
+         * find-or-append on (dx, row) plus a boundary wipe that fires only
+         * when a culled capture sees a changed build. An object whose solo
+         * sprite the game emits while it is VISIBLE never reached any of
+         * that, so an unkeyed part carried past an earlier state was never
+         * refreshed, never claimed, and never dropped.
+         *
+         * MEASURED on the played capture: the ball reappears at 2493 flying
+         * left, and its SOLO -- the ground shadow, $4D constant here so it
+         * cannot be keyed by index -- is emitted in-cull at the fresh column
+         * every four frames from 2493 to 2557 while the margin kept the OLD
+         * flight's unkeyed shadow at the column the old flight had parked it
+         * at, drawn for 130+ frames past the handover and flickering with
+         * the fresh ball whenever the two crossed.
+         *
+         * The rule mirrors the strip's claim, keyed by proximity instead of
+         * $4D. Every stored UNKEYED part of this object is either this same
+         * sprite's earlier emission -- window-close to the fresh (dx, row) --
+         * or it is a fossil from a pose the walk no longer emits: claim and
+         * refresh the close one, drop the rest. Two solos per object do exist
+         * (the damage-digit pair, 8 apart), so the column window is wide
+         * enough to hold a neighbouring digit's part while each digit's own
+         * emission claims its own. Keyed parts belong to the strip walk and
+         * are untouched here. */
+        if (s_margin_cur_obj >= 0 && s_margin_cur_obj < SDB_MARGIN_OBJECTS
+            && addr == SDB_MARGIN_SOLO && s_margin_obj[s_margin_cur_obj].n) {
+            SdbMarginObj *o = &s_margin_obj[s_margin_cur_obj];
+            int before = o->n;
+            int rcx = (int)(cyc_mod_peek((uint16_t)(s_margin_rec + 3))
+                          | (cyc_mod_peek((uint16_t)(s_margin_rec + 4)) << 8));
+            int ccam = (int)(cyc_mod_peek(SDB_CAM_LO) | (cyc_mod_peek(SDB_CAM_HI) << 8));
+            int fdx = (int16_t)(x - (rcx - ccam));
+            int frow = (int16_t)(SDB_MARGIN_Y0 - y);
+            uint16_t at = (uint16_t)(SDB_OAM_BASE + cur);
+            int hit = -1, keep = 0;
+            for (int i = 0; i < o->n; i++) {
+                SdbMargin *m = &o->parts[i];
+                int close = 0;
+                if (!m->keyed)
+                    close = fdx - m->dx >= -SDB_MARGIN_SOLO_WIN_X
+                         && fdx - m->dx <=  SDB_MARGIN_SOLO_WIN_X
+                         && frow - m->y >= -SDB_MARGIN_SOLO_WIN_ROW
+                         && frow - m->y <=  SDB_MARGIN_SOLO_WIN_ROW;
+                if (close && hit < 0) {
+                    /* Claim and refresh: the machine is drawing this sprite
+                     * this frame, so the margin's copy is only there to be
+                     * retired by the prune once the ownership map catches
+                     * up -- and while that is pending, "the machine's own
+                     * column" from the emission is where both copies sit. */
+                    hit = i;
+                    m->own = 1;
+                    m->b = s_margin_build;
+                    m->dx = (int16_t)fdx;
+                    m->rec_x = (uint16_t)rcx;
+                    m->oam_x = (int16_t)(x - 4);
+                    m->y = (int16_t)frow;
+                    m->tile = cyc_mod_peek((uint16_t)(at + 1));
+                    m->attr = cyc_mod_peek((uint16_t)(at + 2));
+                    m->stale = 0;
+                    o->claimed = 1;
+                }
+                /* `close` beyond the first match is a duplicate of the role;
+                 * anything far away is a fossil. Both drop. */
+                if (close && i == hit)
+                    o->parts[keep++] = *m;
+            }
+            o->n = keep;
+            if (SDB_TRACE_PARTS)
+                fprintf(stderr, "sdbm f=%ld obj=%d solo dx=%d row=%d hit=%d "
+                                "kept %d of %d\n",
+                        s_frame, s_margin_cur_obj, fdx, frow, hit, keep, before);
         }
         return 0;
     }
@@ -1351,6 +1620,12 @@ static int sdb_margin_capture(uint16_t addr)
     /* The object's world column at this emission -- the anchor the part is
      * placed from. See SdbMargin. */
     m->rec_x = (uint16_t)rec_x;
+    /* And the machine's own column for this sprite, had the game drawn it:
+     * the accumulator minus the `$84A1` bias of 4. It is where the machine's
+     * copy of this sprite is, frozen at this emission, and two questions are
+     * asked at it rather than at the margin's own placement. See
+     * SdbMargin.oam_x. */
+    m->oam_x = (int16_t)(x - 4);
     /* Record identity, so a recycled slot is not drawn wearing the previous
      * occupant's tiles. See SdbMarginObj. */
     o->id0 = cyc_mod_peek(s_margin_rec);
@@ -1897,24 +2172,76 @@ static void sdb_ws_prune_margin(void)
     for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
         SdbMarginObj *ob = &s_margin_obj[o];
         if (!ob->n) continue;
-        if (ob->build == ob->pruned) continue;
+        /* RUN FOR A CLAIM TOO, NOT ONLY FOR A NEW BUILD.
+         *
+         * The build changes in the culled path and in NOBODY else, so a part
+         * the game took over (the claim) was never tested against the machine's
+         * picture and the margin kept a second copy of a sprite the machine was
+         * already drawing. Measured on a played capture: the ball, emitted at
+         * frame 1930 with its accumulators 71/63/71/63 -- on screen, the camera
+         * at 40, so the machine drew it at native 59-67 -- and never emitted
+         * again. Its margin copy was claimed, never retired, and went on being
+         * drawn for 124 frames.
+         *
+         * The flag stays set while the object still holds a part the machine has
+         * taken over, because the machine's picture is a build behind the
+         * claim: the first answer can be "not yet", and the question has to be
+         * asked again. That is the f=808 seam, and it retires on the frame the
+         * machine catches up. */
+        if (ob->build == ob->pruned && !ob->claimed) continue;
         uint16_t rec = (uint16_t)(SDB_REC_BASE + SDB_REC_STRIDE * o);
-        if (!sdb_margin_live(ob, rec)) continue;        /* a recycled slot */
+        if (!sdb_margin_live(ob, rec)) { ob->claimed = 0; continue; }  /* recycled */
         ob->pruned = ob->build;
+        int pending = 0;
         int row_corr = 0;
+        /* The column correction is not consulted here: the question this pass
+         * asks is where the MACHINE painted the part, and that is the game's
+         * own OAM column (SdbMargin.oam_x), not the margin's placement. The
+         * row half still is, because the machine's copy of a sprite can be a
+         * row or two from the captured one. */
         int corr = sdb_object_delta(ob, &row_corr);
+        (void)corr;
         int keep = 0;
         for (int i = 0; i < ob->n; i++) {
             const SdbMargin *m = &ob->parts[i];
             /* The game has not claimed it, so it is ours to draw. */
             if (!m->own) { ob->parts[keep++] = *m; continue; }
+            /* Claimed, and still waiting for the machine's picture: the prune
+             * has to come back for it. */
+            pending = 1;
             /* Claimed AND the machine's picture has it: drop it. The geometry
              * was refreshed on the claiming emission, so this test is asked
              * where the sprite actually is. */
             int prow = m->y + row_corr;
             prow = prow < 0 ? 0 : (prow >= 240 ? 239 : prow);
-            int scroll = cyc_render_line_scroll_x(prow);
-            int sx = sdb_margin_col(m, scroll) + corr;
+            /* WHERE THE MACHINE PAINTED IT, WHICH IS NOT WHERE THE MARGIN
+             * PLACES IT.
+             *
+             * The ownership map is the machine's own SCREEN, so the question
+             * "did the machine paint this sprite?" has to be asked in the
+             * machine's screen columns. The margin's placement is a different
+             * number: the part's world position put through the frame's scroll,
+             * which is one camera step (6-7 columns) from the machine's copy
+             * whenever the camera has stepped since the emission -- research.md
+             * 35's open class, ~400 parts of it.
+             *
+             * Asked at the margin's placement, the test reads "free" for a
+             * sprite the machine is holding, so the margin keeps a second copy
+             * of it and draws it. That is not a hypothetical: the ball's left
+             * half was held by the machine at OAM X 7 and the margin's copy of
+             * it was kept alive at column 0, seven columns away, for 124
+             * frames after the game had stopped emitting the ball. The ball
+             * was drawn twice, once where it is and once where it is not.
+             *
+             * So the question is asked at `oam_x` -- the column the game wrote
+             * to OAM at the emission, which is where the machine's copy is
+             * frozen until the game rewrites it. See SdbMargin.oam_x.
+             *
+             * The f=808 seam case is unaffected, and it is the case this test
+             * exists for: the game had emitted those $4D inside its cull but
+             * the machine's picture had not caught up, so the ownership map
+             * reads free there and the part is kept. */
+            int mx = m->oam_x;
             /* RETIRE ONLY IF THE MACHINE OWNS *ALL* OF THE PART.
              *
              * This was "did the machine paint ANY of this part's columns", and
@@ -1935,11 +2262,12 @@ static void sdb_ws_prune_margin(void)
              * So the test is whether ANY column of the part is one the machine
              * cannot draw -- inside the band, or inside the block and free. */
             int owed = 0;
+            int reason = -1, rc = -1;
             for (int c = 0; c < 8 && !owed; c++) {
-                int nx = sx + c;
+                int nx = mx + c;
                 /* The band is free unconditionally, and no other renderer will
                  * touch it: that alone keeps the part. */
-                if (nx < SDB_WS_CLIP) { owed = 1; continue; }
+                if (nx < SDB_WS_CLIP) { reason = 0; rc = nx; owed = 1; continue; }
                 /* PAST THE NATIVE BLOCK IS OURS TOO. A part sitting wholly at
                  * 256+ covers columns the machine cannot reach at all -- its
                  * buffer ends at 255 -- so it is the margin's exclusive
@@ -1954,15 +2282,48 @@ static void sdb_ws_prune_margin(void)
                  * reason it is not a band special case: the rule is "the machine
                  * owns ALL of it", and a column the machine cannot address is
                  * never owned. */
-                if (nx > 255) { owed = 1; continue; }
-                if (s_ws_native_owner[(size_t)prow * 256 + nx] == 0xFF) owed = 1;
+                if (nx > 255) { reason = 1; rc = nx; owed = 1; continue; }
+                if (s_ws_native_owner[(size_t)prow * 256 + nx] == 0xFF) { reason = 2; rc = nx; owed = 1; }
             }
-            if (owed) ob->parts[keep++] = *m;
+            if (SDB_TRACE_PARTS)
+                fprintf(stderr, "sdpw f=%ld obj=%d part%d id%d t%02X owed=%d reason=%d "
+                                "col=%d prow=%d mx=%d use=%d\n",
+                        s_frame, o, i, (int)m->id, m->tile, owed, reason, rc, prow,
+                        mx, !!(m->own));
+            /* AN UNCONFIRMED CLAIM DIES.
+             *
+             * `own` says the game emitted this id inside its cull, so the
+             * machine paints it and the margin's copy is a candidate for
+             * retirement the moment the ownership map shows paint at the
+             * machine's own column (`oam_x`, this test). The map normally
+             * answers within a present or two. But an emission can go out
+             * into an OAM the guest's own 64-sprite budget then truncates
+             * (this host runs with the flicker feature off by default), or a
+             * pose the game retires a frame later, and then the machine NEVER
+             * paints there: the claimed part is its only copy, kept forever,
+             * drawn at one spot while the record it was measured from moves
+             * on -- the frozen ghosts in the report.
+             *
+             * MEASURED on the replay of it: objects 2, 4, 5 and 7 held claimed
+             * parts through 430+ consecutive prune passes with the map reading
+             * free at the claimed cell the whole way (sdpw use=1, reason=2).
+             * Counting the passes and dropping at SDB_MARGIN_CLAIM_STALE keeps
+             * every ordinary claim (one to two passes) and kills only the
+             * unconfirmed ones. */
+            if (owed && m->own) {
+                if (++ob->parts[i].stale < SDB_MARGIN_CLAIM_STALE)
+                    ob->parts[keep++] = *m;
+            } else if (owed) {
+                ob->parts[keep++] = *m;
+            }
         }
         if (keep != ob->n && SDB_CAP_TRACE)
             fprintf(stderr, "sdbp f=%ld obj %d retires %d of %d parts\n",
                     s_frame, o, ob->n - keep, ob->n);
         ob->n = keep;
+        /* Ask again next frame if the machine has still not caught up with a
+         * part it took over. */
+        ob->claimed = pending;
     }
 }
 
@@ -2021,8 +2382,15 @@ static int sdb_ws_margin_pass(uint32_t *canvas, int cw)
         if (!sdb_margin_live(ob, rec)) continue;        /* a recycled slot */
         /* The same "the game stopped emitting it" gate as the compositor's loop,
          * and for the same reason: a right-seam completion of a part the guest
-         * retired is the same ghost. */
-        if (s_frame - ob->seen > SDB_MARGIN_STALE) {
+         * retired is the same ghost. And the same hidden-object shortening:
+         * see SDB_MARGIN_HIDDEN_STALE. */
+        /* The same stand-down as the compositor's loop, and for the same
+         * reason: a right-seam completion of a part the guest retired is the
+         * same ghost. The hidden rule is per object; the non-hidden one is
+         * GLOBAL silence now -- see the long note at the compositor's copy. */
+        int hidden = (cyc_mod_peek(rec) & SDB_STATE_MASK) == SDB_STATE_HIDE;
+        if ((hidden && s_frame - ob->seen > SDB_MARGIN_HIDDEN_STALE)
+            || (!hidden && s_frame - s_margin_last_cap > SDB_MARGIN_STALE)) {
             s_margin_stale++;
             if (SDB_CAP_TRACE)
                 fprintf(stderr, "sdbx f=%ld obj %d (seam) stale %ld frames since its "
@@ -2038,7 +2406,7 @@ static int sdb_ws_margin_pass(uint32_t *canvas, int cw)
             pm.y = (int16_t)(m->y + row_corr);
             m = &pm;
             int prow = m->y < 0 ? 0 : (m->y >= 240 ? 239 : m->y);
-            int scroll = cyc_render_line_scroll_x(prow);
+            int scroll = sdb_margin_scroll_for(prow); /* sprites are placed from the camera, not the row: FIX D */
             int rx0 = sdb_ws_row_x0(prow);
             /* Where this part goes -- see sdb_margin_col. */
             int sx = sdb_margin_col(m, scroll) + corr;
@@ -2481,7 +2849,7 @@ static void sdb_json_margin(int x0, int width, long diff, int n)
             const SdbMargin *m = &ob->parts[i];
             int my = m->y + row_corr;
             int prow = my < 0 ? 0 : (my >= 240 ? 239 : my);
-            int scroll = cyc_render_line_scroll_x(prow);
+            int scroll = sdb_margin_scroll_for(prow); /* sprites are placed from the camera, not the row: FIX D */
             /* Where this part goes -- see sdb_margin_col. The reporter mirrors
              * the draw site's decision EXACTLY, so it has to place the part the
              * same way. */
@@ -2620,6 +2988,10 @@ static void sdb_power_on(void *ctx)
     const char *t = getenv("SDB_TRACE");
     s_trace = t && t[0] == '1';
     sdb_cheats_set_trace(s_trace);
+    {
+        const char *p = getenv("SDB_TRACE_PARTS");
+        s_trace_parts = p && p[0] == '1';
+    }
     const char *c = getenv("SDB_TRACE_CAPTURES");
     if (c && c[0]) {
         long a = 0, b = 0;
@@ -3749,7 +4121,14 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
          * drawn at a sixteenth of his width. */
         if (SDB_CAP_TRACE)
             fprintf(stderr, "sdbw f=%ld x0=%d:", s_frame, s_ws_x0_court);
+        if (SDB_CAP_TRACE && s_trace_parts)
+            fprintf(stderr, "sdbg f=%ld cam=%d sc0=%d sc160=%d\n",
+                    s_frame,
+                    (int)(cyc_mod_peek(SDB_CAM_LO) | (cyc_mod_peek(SDB_CAM_HI) << 8)),
+                    cyc_render_line_scroll_x(0), cyc_render_line_scroll_x(160));
         int page_clear = sdb_page_clear();
+        if (SDB_CAP_TRACE && s_trace_parts)
+            fprintf(stderr, "sdbg f=%ld pc=%d\n", s_frame, page_clear);
         for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
             SdbMarginObj *ob = &s_margin_obj[o];
             if (!ob->n) continue;
@@ -3760,6 +4139,9 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
                         cyc_mod_peek((uint16_t)(rec + 1)),
                         cyc_mod_peek((uint16_t)(rec + 2)),
                         cyc_mod_peek((uint16_t)(rec + 3)));
+            if (SDB_CAP_TRACE && s_trace_parts)
+                fprintf(stderr, " [%db%ld p%ld c%d s%ld]", o, ob->build,
+                        ob->pruned, ob->claimed, ob->seen);
             /* Unused slot, or a slot the match has handed to a different object:
              * either way these tiles are not this object's any more.
              *
@@ -3820,8 +4202,40 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
              * capture can. SDB_MARGIN_STALE carries the measurement; in play no
              * object anywhere in 12000 frames of the four vectors went 140
              * frames without an emission, so nothing that is being played is
-             * dropped by this. */
-            if (s_frame - ob->seen > SDB_MARGIN_STALE) {
+             * dropped by this.
+             *
+             * AND A HIDDEN OBJECT GETS FAR LESS TIME, because the game saying
+             * "I am not showing this" is a different statement from the game
+             * being quiet. See SDB_MARGIN_HIDDEN_STALE: the ball was hidden for
+             * 517 frames and stopped being emitted at 933, and the margin drew
+             * it until 1173. */
+            int hidden = (cyc_mod_peek(rec) & SDB_STATE_MASK) == SDB_STATE_HIDE;
+            /* A hidden object gets far less time: the game saying "I am not
+             * showing this" is the blink/retirement statement, and 16 frames
+             * is four blinks' worth. SDB_MARGIN_HIDDEN_STALE. Everything else
+             * waits on GLOBAL silence, not its own:
+             *
+             * THE PER-OBJECT 240 WAS WRONG, AND THE REPORT NAMES IT. The gate
+             * used to stand an object down 240 frames after ITS OWN last
+             * emission. Measured on the replay of a played capture: every
+             * idle court character's own 240 elapsed between frames 661 and
+             * 703 and the margin emptied over a LIVE match -- the "662-704"
+             * vanish the report lists, frame for frame. A court object the
+             * game parks off its display list is exactly what this feature
+             * exists to keep drawing; the record is the authority and it
+             * still says the player is standing at world 138. What "no
+             * emission" actually certifies is that the game has stopped
+             * PLAYING: a between-rounds screen leaves every record standing
+             * and stops emitting the whole roster, and the margin then
+             * repaints whatever stood off the right edge of the pitch for the
+             * length of the menu -- measured, objects 6, 7 and 8 holding
+             * columns 271-330 from frame 1250 to 1547 off a capture made at
+             * 1053. So the non-hidden gate now asks when ANY object was last
+             * captured (s_margin_last_cap); a live match resets it every few
+             * frames and parks this one keeps drawing, a menu answers
+             * "nobody" and everything non-hidden falls to the same 240. */
+            if ((hidden && s_frame - ob->seen > SDB_MARGIN_HIDDEN_STALE)
+                || (!hidden && s_frame - s_margin_last_cap > SDB_MARGIN_STALE)) {
                 s_margin_stale++;
                 if (SDB_CAP_TRACE)
                     fprintf(stderr, "sdbx f=%ld obj %d stale %ld frames since its last "
@@ -3922,7 +4336,7 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
                  * pixel" and "slightly the wrong size" artifact, and it is the
                  * basis split, not a stale part. */
                 int prow = m->y < 0 ? 0 : (m->y >= 240 ? 239 : m->y);
-                int scroll = cyc_render_line_scroll_x(prow);
+                int scroll = sdb_margin_scroll_for(prow); /* sprites are placed from the camera, not the row: FIX D */
                 /* The offset for THIS part's own row: with the anchor engaged the
                  * court band's columns move and the held band's do not, and the
                  * two are read together with the scroll above. */
@@ -3967,6 +4381,44 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
                  * The margin blit then clips to the band, so a part at sx = -1
                  * paints only what falls inside it and cannot reach a column the
                  * machine owns. */
+                /* A PART STANDING IN THE BAND IS THE MACHINE'S COPY.
+                 *
+                 * The band is screen columns 0-7, and PPUMASK clips them, so the
+                 * PPU never paints them. A sprite the game put there is written
+                 * to OAM and the hardware declines most of it -- a sprite at OAM X
+                 * 7 keeps only column 7, one at OAM X 0 keeps none of it
+                 * visible. The margin's job is to supply exactly those columns.
+                 *
+                 * THE MARGIN'S OWN PLACEMENT IS NOT THE MACHINE'S COLUMN. The
+                 * margin's placement is the part's world position put through the
+                 * frame's scroll; the machine's copy is frozen at the column the
+                 * game wrote, and the two are one camera step (6-7 columns) apart
+                 * whenever the camera has stepped since the emission (research.md
+                 * 35's open class). Drawing the band copy at the margin's column
+                 * therefore draws a SECOND copy of the sprite, eight columns wide,
+                 * seven columns from the real one -- which is what a player sees
+                 * as a half-ball beside the ball.
+                 *
+                 * MEASURED 2026-10-22, a played capture, frame 2758: the ball's
+                 * left half was in the machine's OAM at OAM X 7 (tiles $C4 and
+                 * $C6, rows 138 and 146) and the margin drew its own copy of the
+                 * same two tiles at column 0 -- seven columns to the left. The
+                 * camera had stepped 161 -> 168 since the emission, which is
+                 * exactly the seven.
+                 *
+                 * PLACING IT AT THE MACHINE'S COLUMN WAS TRIED AND REVERTED: a
+                 * correction that is per PART collapses a character, because its
+                 * two halves then sit on two bases -- the same collapse research
+                 * 30 measured, in the same shape ("two parts on row 149 at
+                 * columns 0 and 1"). The correction has to be per OBJECT, and
+                 * that is research 35's open work: the camera-lag term has to
+                 * come out of the placement, not out of one part.
+                 *
+                 * So the band copy is left where the margin puts every part, and
+                 * the camera-lag class remains open. What IS fixed here is that
+                 * the retirement test is asked where the MACHINE painted, so the
+                 * margin stops keeping a second copy of a sprite the machine
+                 * holds -- see sdb_ws_prune_margin. */
                 int completes = s_ws_reveal && sx < SDB_WS_CLIP && sx + 8 > 0;
                 /* NOTE there is deliberately NO `sdb_oam_has` test here.
                  *
@@ -4023,6 +4475,9 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
                 int px0 = sx + rx0;
                 if (SDB_CAP_TRACE)
                     fprintf(stderr, " [o%d:%d,%d,t%02X]", o, sx, m->y, m->tile);
+                if (SDB_CAP_TRACE && s_trace_parts)
+                    fprintf(stderr, " {%d k%d w%d i%d x%d d%ld r%ld}", (int)m->keyed,
+                            m->own, m->oam_x, (int)m->id, (long)m->dx, (long)m->rec_x);
                 n++;
                 /* Only ever draw the part that lies in the MARGIN. The machine's
                  * picture owns a run of canvas columns and everything else is
@@ -4295,6 +4750,11 @@ static void sdb_ws_disable(void)
     s_margin_peak = 0;
     s_margin_lost = 0;
     memset(s_margin_obj, 0, sizeof s_margin_obj);
+    s_margin_last_cap = -1;   /* armed like `seen` (memset above): a reload
+                               * restarts s_frame at 0, and a last-cap that
+                               * survives it would keep 0 - old under 240 for
+                               * the whole second run -- the gate would never
+                               * stand down again. */
     s_margin_cur_obj = -1;
     s_margin_rec = 0;
     nes_mod_set_function_hook_enabled("super-dodge-ball.margin.b5-8483", 0);

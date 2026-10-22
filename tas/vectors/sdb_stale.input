@@ -1,0 +1,235 @@
+# Super Dodge Ball (USA) - recorded playthrough.
+#
+# The repro for the stale-sprite margin family, research.md SS36 second pass
+# (2026-10-22): the idle stand-down cascade (frames 662-740), the fossil
+# shadow, the frozen bottom-corner ghosts and the misplaced rows<48 sprites.
+# ONE replay line is the A/B the fixes were gated with -- see research
+# SS36, "The gate".
+#
+# Written by `nes_game --record-input` from a windowed session. One
+# "<frame> <BUTTONS>" line per state change, absolute state, "-" is
+# release -- the same schedule format `--input` replays, where frame 0
+# is the first post-power frame. It records exactly the bytes the guest
+# read each frame, so the replay takes the same path.
+#
+# REPLAY IT (the last line of this file has the frame count for
+# --frames; --ram-init zeros is REQUIRED, not a default):
+#
+#     ./build-cycle/nes_game "roms/Super Dodge Ball (USA).nes" \
+#         --frames <N> --input tas/vectors/sdb_stale.input --ram-init zeros
+#
+# The game is random, so a replay without --ram-init zeros diverges and
+# this vector will not reproduce.
+#
+# MEASURED 2026-10-13: a headless replay of such a vector is NOT faithful
+# to the windowed recording it came from. Two windowed runs of one
+# schedule are byte-identical to each other, but a headless replay of the
+# recorded vector diverges from both at frame 4 and ends up on different
+# game state (2666 vs 2121 off-edge captures, 32200 vs 15504 margin
+# sprites drawn). It is not the input -- the recorded frames are the frames
+# the schedule fired on, and the divergence starts four frames before the
+# first press -- so the window and the headless host are simply not running
+# the same machine yet. That is an open engine question.
+#
+# Until it is settled, analyse the recording where it was made: its SDB_TRACE
+# log is the ground truth for what was on screen.
+121 START
+129 -
+144 A
+150 -
+160 START
+170 -
+187 A
+197 -
+215 START
+220 -
+373 LEFT
+431 DOWN+LEFT
+455 LEFT
+480 -
+847 RIGHT
+851 -
+855 RIGHT
+866 UP+RIGHT
+874 RIGHT
+888 A+RIGHT
+897 A
+920 A+DOWN
+926 DOWN
+927 -
+1058 A
+1064 -
+1136 LEFT
+1175 UP+LEFT
+1190 LEFT
+1196 UP+LEFT
+1204 LEFT
+1234 UP+LEFT
+1240 LEFT
+1252 UP+LEFT
+1261 LEFT
+1281 -
+1284 RIGHT
+1288 -
+1291 RIGHT
+1318 B+RIGHT
+1338 B
+1355 B+DOWN
+1387 B
+1396 -
+1399 UP
+1414 -
+1437 LEFT
+1447 -
+1459 A
+1464 -
+1484 LEFT
+1494 -
+1508 LEFT
+1515 -
+1517 LEFT
+1518 -
+1522 LEFT
+1528 -
+1535 LEFT
+1553 UP+LEFT
+1604 LEFT
+1620 DOWN+LEFT
+1638 LEFT
+1662 UP+LEFT
+1668 LEFT
+1672 -
+1676 RIGHT
+1679 -
+1684 RIGHT
+1705 B+RIGHT
+1708 RIGHT
+1711 B+RIGHT
+1723 B
+1761 -
+2063 B
+2066 -
+2085 START
+2088 -
+2101 START
+2108 -
+2114 B
+2124 -
+2131 START
+2140 -
+2228 LEFT
+2309 DOWN+LEFT
+2318 LEFT
+2398 -
+2406 RIGHT
+2410 -
+2414 RIGHT
+2452 B+RIGHT
+2453 A+B+RIGHT
+2463 B+RIGHT
+2465 RIGHT
+2478 A+RIGHT
+2483 RIGHT
+2511 -
+2598 LEFT
+2601 A+LEFT
+2605 LEFT
+2609 A+LEFT
+2613 LEFT
+2617 A+LEFT
+2620 LEFT
+2624 A+LEFT
+2628 LEFT
+2632 A+LEFT
+2636 LEFT
+2639 A+LEFT
+2644 LEFT
+2719 DOWN+LEFT
+2790 LEFT
+2805 DOWN+LEFT
+2814 LEFT
+2822 UP+LEFT
+2831 LEFT
+2854 -
+2874 UP
+2890 UP+LEFT
+2895 UP
+2902 -
+2924 LEFT
+2942 -
+2952 RIGHT
+2957 -
+2961 RIGHT
+2987 B+RIGHT
+2993 RIGHT
+2996 B+RIGHT
+3010 RIGHT
+3013 -
+3366 RIGHT
+3369 -
+3379 RIGHT
+3387 -
+3394 DOWN
+3413 -
+3521 UP
+3526 UP+LEFT
+3527 LEFT
+3531 -
+3539 UP
+3562 -
+3564 B
+3571 -
+3591 DOWN
+3618 -
+# 3727 frames, 148 input steps
+#
+# --- replay (what this capture was) ---
+#   mods on: remove-character-flicker, ppu-overclock, widescreen
+#
+#   In a WINDOW, not headless (see the MEASURED note below), which is
+#   tools/play_record.sh with:
+#
+#     cd "/home/alex/Documents/Super Dodgeball Recomp" && \
+#     SDB_SCALE=1 SDB_VECTOR=<this file> \
+#     SDB_MODS=remove-character-flicker,ppu-overclock,widescreen \
+#     SDB_ASPECT=16:9 SDB_CAMERA=locked SDB_SCANLINES=262 \
+#     SDB_CHEAT='043B:00;0403:00;03CB:00' SDB_ANCHOR=0 SDB_SHOT_EVERY=1 \
+#     SDB_FRAMES=3727 tools/play_record.sh <name>
+#
+#   A headless replay needs the flags it can take -- --mods-root picks a
+#   private catalog (one per run; never build-cycle/mods, which two
+#   concurrent runs can switch off), and the trace terminals:
+#
+#     ./build-cycle/nes_game "roms/Super Dodge Ball (USA).nes" \
+#         --frames 3727 --input tas/vectors/sdb_stale.input --ram-init zeros \
+#         --mods-root <private-catalog> --widescreen 16:9 --ppu-overclock 262 \
+#         --cheat 043B:00;0403:00;03CB:00 \
+#         --present-out <dir>/r_ --present-every 1
+#
+# MEASURED 2026-10-13, and do not assume it: this replay is NOT byte-faithful to
+# the windowed capture it came from. Two windowed runs of the same schedule are
+# byte-identical to each other (same vector, same trace), but a headless replay of
+# that vector diverges from both at frame 4 -- scroll 32 vs 256, 496 matches on
+# 0-3 -- and ends up on a different game state (2666 vs 2121 off-edge captures,
+# 32200 vs 15504 margin sprites drawn, 769 vs 752 frames composed). The input is
+# not the cause: the recorded frames are the exact frames the virtual schedule
+# fired on, and the divergence starts four frames before the first press.
+# So the window and the headless host are not running the same machine; that is
+# an open engine question, not something this file can fix.
+#
+# Until that is settled, ANALYSE THE CAPTURE IN PLACE: trace.log is the ground
+# truth for what was on screen, w_*.png is what it looked like, and
+# tools/widescreen/margin_track.py audits trace.log directly.
+#
+# --- replay FROM THE ANCHOR ---
+#   anchor frame 603 (SDB_ANCHOR_PROBE was 0, so there is no probe state
+#   and nothing to check the replay against -- see tools/state/README.md)
+#
+#   cd "/home/alex/Documents/Super Dodgeball Recomp" && SDB_TRACE=1 ./build-cycle/nes_game "roms/Super Dodge Ball (USA).nes" \
+#       --load-state tmp/stale-sprites-court/state.bin --frames 3727 #       --input tas/vectors/sdb_stale.input --ram-init zeros \
+#       --mods-root tmp/stale-sprites-court/mods --widescreen 16:9 --ppu-overclock 262
+#
+# --frames is still the TOTAL (3727), not the frames after the anchor: the
+# save state carries the host's frame counter and --load-state continues from it.
+# A state cannot undo a divergence that already happened, so everything before
+# frame 603 is still a different run.
