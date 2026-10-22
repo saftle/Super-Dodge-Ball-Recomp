@@ -5253,3 +5253,245 @@ headless replay of a recorded vector is a different machine from frame 4
 **The tear was found in the windowed session, in the pictures, and reproduced in
 the replay.** The vector is committed as `tas/vectors/sdb_16x9.input` so the
 replay side is reproducible.
+
+---
+
+## 36. Stale sprites in the margin: the guest says so, and the margin was not listening
+
+*2026-10-22. A played capture (`tools/play_record.sh stale-sprites-allmods`, all
+three mods, 4408 frames) reported by the owner: a stale ball at the lower right
+from frame 1027, another at the left from 1999, and a half ball at 2758.*
+
+### The capture was not what it said it was
+
+**The windowed host ignores `--mods-root`.** It is a headless-only option
+(`cyc_host.c:1169`); the window always initialises the mod catalog from
+`exe_path("mods")` — the one **beside the executable**, i.e.
+`build-cycle/mods/` — whatever the launcher last wrote there
+(`cyc_sdl.c:202-205`). So `tools/play_record.sh` writing a per-run catalog and
+pointing `--mods-root` at it changed **nothing**: the capture ran with the
+launcher's `state.toml`, which said `aspect = "fit"` and **`camera =
+"locked"`**. The script's own output said `camera: follow`.
+
+That is AGENTS.md's "a follow gate run without editing the catalog runs LOCKED
+and passes for the wrong reason", and the per-run catalog did not protect
+against it. The command line does, because our option handler runs after the
+mods activate — so the script now passes `--widescreen`, `--camera` and
+`--ppu-overclock` on the command line, and writes `run-args.txt` beside the
+capture so a capture says what it ran with.
+
+### The three artefacts, and what each one is
+
+| reported | what the trace says |
+|---|---|
+| ball at the lower right, 1027 → 1172 | object 12 (**the ball**), captured at 880-932 while the game culled it off the right end of the court (world 457). The game stopped emitting it at **933**; the margin went on drawing it until `SDB_MARGIN_STALE` (240) stood it down at **1173**. |
+| ball at the left, 1999 → 2052 | the same object. The game emitted it at **1930** — with its accumulators 71/63/71/63, i.e. **on screen** (the camera was at 40, so the machine drew it at native 59-67) — and stopped. The margin's copy of those four tiles was **claimed** (the game took it over), never retired, and went on being drawn for 124 frames, sliding left across the screen as the camera panned. |
+| half ball at 2758, left of player 1 | object 9's slot was recycled to the ball (identity `81/18` → `C1/18`). The machine holds the ball's left half at **OAM X 7** (tiles `$C4`/`$C6`, rows 138/146) and the margin drew its own copy of the same two tiles at **column 0** — seven columns away. The camera had stepped 161 → 168 since the emission: exactly the seven. That is research §35's open **camera-lag class**, and it is **still open** (below). |
+
+### The guest already says which of these is a ghost
+
+The display record's byte 0 is the object's state byte `$43`, and research
+§2.1's gate reads exactly `($43 & $70) == $20`: the game declines to put such
+an object on its display list, and the flicker mod overrides all three of those
+gates precisely so the object keeps being emitted. **So `$43` is the game's own
+word for "I am not showing this"**, and there are two kinds of it, nothing
+alike:
+
+| | measured over the same 4408 frames |
+|---|---|
+| **the blink** (§2.1) | objects 3, 4, 5 and 9 carry the bit in runs of **exactly four frames**, 4-in-9, and the game re-emits each of them every four frames throughout |
+| **the retirement** | the **ball** carries `($43 & $70) == $20` from frame **880 to 1396** — 517 frames, the only long hidden period in the capture — and the game stops emitting it at 933 |
+
+The margin's identity test masks `$70` out of byte 0 (correctly: the culling
+bits flip while the object is still the same object), so the margin never saw
+the difference. **The two are separated by the SILENCE, not by the bit**: a
+hidden object the game is still emitting is the blink, and a hidden object the
+game has stopped emitting is retired. `SDB_MARGIN_HIDDEN_STALE` (16 frames,
+four blinks' worth) is that rule.
+
+### How much of this is the ball
+
+Not much. Over the same capture, **205 visible silences** — an object drawn by
+the margin during a gap in its own emissions — across all thirteen objects,
+the longest 316 frames. The roster goes quiet together at the round
+transitions (16-184 frames) and the ball has its own dead periods (76-466).
+The ball is the most conspicuous of the family, not a special case.
+
+### The three fixes
+
+1. **A hidden object is stood down 16 frames after the game stops emitting
+   it**, instead of 240. The ball's ghost ends at 949 (933 + 16) instead of
+   1173. `SDB_MARGIN_HIDDEN_STALE`.
+2. **The retirement test is asked where the MACHINE painted.** The ownership
+   map is the machine's screen, so "did the machine paint this sprite?" has to
+   be asked in the machine's columns — the OAM column the game wrote
+   (`SdbMargin.oam_x`, the accumulator minus the `$84A1` bias of 4). Asked at
+   the margin's placement it reads "free" for a sprite the machine is
+   holding, and the margin keeps a second copy of it: the ball's left half was
+   kept alive at column 0 for 124 frames after the game had stopped emitting
+   the ball.
+3. **THE PRUNE HAS TO RUN WHEN THE GAME CLAIMS A PART.** It only ran when the
+   object's BUILD changed, and the build changes in the *culled* path and in
+   nobody else — so a part the game took over was never tested against the
+   machine's picture at all. That is what kept the ball's four tiles alive for
+   124 frames, and it is why fix 2 alone did not remove them. The flag stays
+   set while the object still holds a part the machine has taken over, because
+   the machine's picture is a build behind the claim: the first answer can be
+   "not yet", and the question has to be asked again. That is the f=808 seam,
+   and it retires on the frame the machine catches up.
+
+### The gate
+
+- **The guest is untouched.** `--frame-log` over 1200 frames of `sdb_sweep`,
+  pre-fix against post-fix: **byte-identical** (152,760,012 bytes each).
+- **The four vectors IMPROVE.** `margin_track.py` goes from **12 / 8 / 4 / 1**
+  anomalies (every one a `shift`) to **0 / 4 / 0 / 0**, and `dupes.py` from
+  0 drifting and 0 rigid to **0 and 0** on all four, with the stacked counts
+  identical (374 / 240 / 734 / 734). The `shift` anomalies were the symptom:
+  the margin's copy of a sprite the machine was holding moving further in a
+  frame than the camera did. The `drawn` counters FALL (50131 → 48469,
+  51748 → 51266, 49552 → 48396, 48762 → 48395) because the margin stops
+  painting copies the machine already holds; `peak`, `backstop`, `withheld`
+  and `stood down` are unchanged.
+- **The machine's own 256 columns are untouched.** Pre against post over 400
+  sweep frames: 12 frames differ, and **0 pixels** of them inside the machine's
+  own run (native 15-247). The differences are 2322 px in the band and 1000 px
+  in the margins.
+- **On the capture's own state, replayed**, the two stale balls are gone: the
+  ball's four tiles inside the first park (host 932-1398) go from **888 part-
+  prints to 48**, and inside the second (host 1930-2054) from **384 to 0**.
+
+### What is still open
+
+**The half ball.** The margin's copy of a sprite standing in the **revealed
+band** is kept — correctly, because the band's columns are ones the machine
+can never paint, so "the machine owns all of it" is never true — and it is
+drawn at the margin's placement, which is one camera step from the machine's
+copy. Drawing it at the machine's column instead was tried and **reverted**: a
+correction that is per PART collapses a character, because its two halves then
+sit on two bases — the same collapse research §30 measured, in the same shape
+("two parts on row 149 at columns 0 and 1"), and the audits said so (15 / 25 /
+5 / 5 new `ghost` anomalies). The correction has to be per OBJECT, and that is
+research §35's open work: the camera-lag term has to come out of the
+placement, not out of one part. **The same is true of the margin-only objects**,
+whose placement still drifts with the camera (§35: 68 columns).
+
+**The guest offers no signal for the rest.** A culled (off-screen) part of an
+object the game stopped emitting is the margin being *faithful* — §26's design
+is that the display record is the authority and nothing expires — and the only
+lever is an expiry threshold. **The measurements say no threshold exists**: on
+the vectors, objects 2 and 8 have gaps of 99 and 117 frames, and one of the
+roster's transitions is 386, so anything that catches a 124-frame park also
+blanks a legitimate margin object. The direction §26 already names is a
+**per-object** threshold — an object is stood down when it has been silent
+longer than *it* has ever been silent — and the measurement for it is in the
+capture: every live object is emitted every four frames in a played session,
+while the same objects on the pan vector are emitted once per hundred. Not
+attempted: it needs its own warm-up rule and the same four-vector gate.
+
+### The second pass: the stand-down, the solo, the claim and the skyline (2026-10-22)
+
+The follow-up report from the same named four more artefact windows, and they
+came from three rules and one placement basis. All four are one pass; the gate
+is a pre/post replay comparison of the user's own 3727-frame vector, because
+that is the only gate left here that does not rest on a recorded baseline
+(item 19).
+
+**1. The per-object stand-down was wrong, and the idle vanish is its frame
+print.** The gate stood an object down 240 frames after *its own* last
+emission: `sdbx f=662 obj 3 stale 241 frames since its last emission at 421`.
+A character the game parks off its display list is exactly what the margin
+exists to keep drawing, and every idle character's own 240 elapsed between
+661 and 703 — the report's "662-704" vanish, frame for frame. What "no
+emission" certifies is that the *game* stopped playing, not that *this
+object* died: at the between-rounds screens the court emitters keep firing
+through the roster (the §26b case), so `seen` refreshed itself and the old
+per-object gate never fired there at all. The non-hidden half of the gate now
+asks when **any** object was last captured (`s_margin_last_cap`); the hidden
+half is unchanged at 16 frames. On the replay: `stood down` **514 → 8**, and
+the 8 are the four-frame hidden episodes (1315-1318, 1699-1702) the old build
+also stood.
+
+**2. The in-cull solo emission never touched the store: the fossil shadow.**
+`$8302`'s captures were handled only on the CULLED side, so an object whose
+solo sprite the game emits *while it is visible* never refreshed, claimed or
+dropped anything. Measured: the ball reappears at 2493 and its shadow solo is
+emitted in-cull every four frames from 2493 to 2557, while the margin kept the
+old flight's unkeyed shadow at the column the old flight had parked it at for
+130+ frames past the handover. `$4D` holds a constant at this site, so it
+cannot be keyed by index. The rule mirrors the strip's claim, keyed by
+proximity: on an in-cull solo capture, claim and refresh the stored **unkeyed**
+part within |Δdx| ≤ 16 / |Δrow| ≤ 2 — two solos per object do exist (the
+damage-digit pair, 8 apart, so the window must beat 8) — and **drop every other
+stored unkeyed part**. It fired twice in the replay (f=1589 obj 11, f=3181
+obj 10), and both stores were fossils of exactly this kind: the fresh emission
+at row 123 against stored parts at rows 148-156.
+
+**3. An unconfirmed claim dies: `SDB_MARGIN_CLAIM_STALE` (16).** The prune asks
+the ownership map every pass for a claimed part and keeps it while the machine
+has still not painted its cell. Measured on the replay: objects 2, 4, 5 and 7
+held claimed parts (`use=1`, `reason=2` — the map reading free at the claimed
+cell) for **430+ consecutive passes**; `seen` did refresh for an actively
+claim-refreshed one (227 → 223 across f=196-215) and the map still never
+lit. A claim the machine never confirms — the guest's own 64-sprite budget
+truncating the emission, or a pose the game retires a frame later — is its
+only copy, kept forever, drawn at one spot while the record moves on. Count
+consecutive silent passes and drop at 16: one to two passes is a normal claim
+(the machine catches up within a present), the f=808 seam handover is well
+inside it, and the ghost is gone in 16. The bottom-corner strip the report
+shows is this class: at 2125-2131 the pre-fix build drew a parked strip at
+rows 200-208 of part the machine was painting nothing of, and the post-fix
+build does not.
+
+**4. A sprite is placed from the camera's scroll, not its row's scroll.** The
+machine writes OAM X from `$C3/$C4` wherever the sprite sits, and the margin
+placed parts with `cyc_render_line_scroll_x(part row)` — right for a court-row
+part (rows 48-239 hold the camera), wrong inside the skyline band where rows
+0-47 hold scroll 0: the ball's claimed tiles at y16 = 224 sit at rows 12-28
+and were drawn at `sx = oam_x + 92` (camera 92, scroll 0) — the
+(147,12)/(139,12) pair in the report — instead of beside the machine's copy.
+Placement now reads a fixed court row (160) for every sprite part; for parts
+below row 48 it is a no-op by construction.
+
+**The gate — the replay A/B, same harness both sides.** The played vector as
+`tas/vectors/sdb_stale.input` (3727 frames; its header carries the recording's
+own step list and the replay command), replayed in a window with
+`tools/play_record.sh`, pre-fix against post-fix, `SDB_TRACE_PARTS=1` on:
+
+- `captured` **3727**, `off-edge` **11938**, `peak` **80**, `backstop` **0** —
+  identical to the digit.
+- `drawn` 157876 → **158883** (the parked characters rule 1 keeps), `withheld`
+  3153 → **2361** (fewer zombies to withhold), `stood down` **514 → 8**.
+- **Guest untouched**: `--frame-log` over the full 3727, **byte-identical**
+  (474,447,112 bytes each).
+- **239 of 3727 presented frames differ, 196,720 px** — 192,163 of them
+  outside the machine's own block. The other 4,557 sit on 25 frames, all in
+  the claimed-zombie transition windows (2125-2131 rows 151-214, 2138-2141
+  rows 125-174, 2305-2325 rows 159-167, 1589-1621 rows 127-155), and each
+  measured change is a removal of a part the machine never painted, or the
+  parked characters coming back. **Nothing appears at 405-430**: whatever the
+  report's court-entrance print (its f=421) was, the replay's court entrance
+  does not change a pixel — that one belongs to the diverged machine, not
+  this one (§33: the replay is a different machine from ~frame 300).
+
+Known remainders, unchanged in direction: the camera-lag term (§35's open
+half, per-object not per-part), and the parked-but-clear-record object the
+game truly stopped emitting — rule 1 keeps it drawn by design; what would
+retire it is §36's per-object threshold, still not measured.
+
+### A trap in the trace/capture alignment, and it is not the same in both hosts
+
+The capture file number and the trace's `sdbw` frame number are **the same
+number** — measured four ways on this capture (the pillarbox transitions at
+files 185/190, 218/226, 960/968, and the ball's presence at 1172/1173). The
+code agrees: the compositor runs in `cyc_session_frame_end()`
+(`cyc_render_frame_done()`), before the present of the same iteration, and the
+file is numbered from the counter incremented after the frame ran.
+
+**The HEADLESS host is one different.** There the file number is the loop's
+frame counter and the composite's `s_frame` is one ahead, so file N is the
+trace's `sdbw` N+1 — which is the convention AGENTS.md and `anchor_gate.py`
+(`FILE_OFFSET = -1`) document, and the one every gate that pairs files with
+records is run against. **A windowed capture is one frame out from a headless
+one**, and the tools that pair the two take the union of the candidate windows
+precisely because of this.

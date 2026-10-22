@@ -9,6 +9,16 @@ rather than either.
 `cycframe.py` is the `--frame-log` reader the other four sit on.
 Nothing here runs the emulator; make the log first.
 
+**`gate_margin.sh` is the exception and it does run the emulator**: it is a
+pre/post harness for a margin change, because the margin's recorded baselines
+do not reproduce and a comparison of two builds needs none. It runs the four
+vectors against a given binary (`SDB_GATE_BIN=…`) under one tag
+(`bash tools/widescreen/gate_margin.sh <outdir> <tag>`), one private catalog
+per run, and writes the trace and the summary counters under
+`tmp/gate-margin/<tag>/`. Run it once per binary with a different tag, then
+compare the two directories. It is the gate research §36's fixes were measured
+with.
+
 **Two of these tools' recorded baselines do not reproduce** — `dupes.py` and
 `margin_track.py` both report failures on the committed build over the window
 these docs give (research §34, plan item 19). **Run them against a known-good

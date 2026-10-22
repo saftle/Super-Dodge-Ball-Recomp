@@ -88,12 +88,16 @@
 #                   you guessing which of the three features you got wrong.
 #   SDB_ASPECT      aspect for widescreen: 16:9 | 21:9 | 32:9 | stock  (16:9)
 #   SDB_CAMERA      camera for widescreen: follow | locked   (follow)
-#                   locked pins the canvas to the court instead of to the game's
-#                   camera, so the picture does not slide (research.md S28). It is
-#                   written into state.toml alongside the aspect, because a capture
-#                   that cannot be replayed from its own state file is not a
-#                   capture. (The env var alone would work at run time -- the code
-#                   reads it ahead of the option -- but not for the replay.)
+#                   locked pins the canvas to the court instead of to the
+#                   game's camera, so the picture does not slide (research.md
+#                   S28). Passed on the COMMAND LINE, not written into the
+#                   catalog: the windowed host ignores --mods-root and reads
+#                   the launcher's catalog beside the executable, so a catalog
+#                   value never reaches it (see the note at ARGS). The command
+#                   line does, because our option handler runs after the mods
+#                   activate. A capture that cannot be replayed from its own
+#                   state file is not a capture, and the command line is the
+#                   part of the state that actually takes effect.
 #   SDB_SCANLINES   ppu-overclock scanlines, 0..262   (default 262, the manifest's)
 #   SDB_SHOT_EVERY  PRESENT every N frames               (default 1, which is only
 #                   affordable because the scale is pinned -- see the measured
@@ -554,13 +558,42 @@ fi
 # (/usr/bin/xvfb-run:184) and so overrides a plain `2> file` -- the trace goes
 # to the terminal and the log comes out empty, which is a trace that silently
 # measured nothing.
+# THE WINDOWED HOST IGNORES --mods-root. It is a HEADLESS-only option
+# (cyc_host.c:1169); the window always initialises the mod catalog from
+# `exe_path("mods")` -- the one BESIDE THE EXECUTABLE, i.e.
+# build-cycle/mods/ -- whatever the launcher last wrote there
+# (cyc_sdl.c:202-205). So a windowed capture's aspect, camera and scanline
+# count come from the LAUNCHER'S state.toml, not from the catalog this script
+# writes beside the capture.
+#
+# MEASURED 2026-10-22, and it is not a subtlety: the capture
+# tmp/stale-sprites-allmods was run with this script, whose catalog says
+# `camera = "follow"`, and the trace says "camera locked" -- because
+# build-cycle/mods/state.toml said `camera = "locked"`. The whole capture was
+# a LOCKED-camera capture that the script's own output claimed was a follow
+# one.
+#
+# The command line is the only thing the window honours, because our option
+# handler runs AFTER the mods activate (src/sdb_host_extras.c: sdb_option) and
+# a command-line value therefore beats the launcher's saved selection. So the
+# camera and the scanline count are passed HERE, not written into a catalog
+# nobody reads.
+#
+# --mods-root is still passed: it is harmless in a window, and the REPLAY
+# commands at the bottom of this script are headless, where it is the thing
+# that selects the catalog.
 ARGS=( "$ROM"
   --config "$OUT/config.ini"
   --ram-init zeros
   --mods-root "$OUT/mods"
   --record-input "$OUT/repro.input"
   --present-out "$OUT/w_" --present-every "$SHOT_EVERY" )
-if [ "$WS_ON" = "true" ]; then ARGS+=( --widescreen "$ASPECT" ); fi
+if [ "$WS_ON" = "true" ]; then
+  ARGS+=( --widescreen "$ASPECT" --camera "$CAMERA" )
+fi
+if [ "${ON[ppu-overclock]:-false}" = "true" ]; then
+  ARGS+=( --ppu-overclock "$SCANLINES" )
+fi
 if [ "$UNLIMITED" != "1" ]; then ARGS+=( --exit-after "$FRAMES" ); fi
 if [ "$UNCAPPED" = "1" ]; then ARGS+=( --uncapped ); fi
 if [ -n "$TCP" ]; then ARGS+=( --tcp "$TCP" ); fi
@@ -612,6 +645,27 @@ NESRECOMP_NO_LAUNCHER=$( [ "$LAUNCHER" = "1" ] && echo 0 || echo 1 ) \
 "$GAME" "${ARGS[@]}" > "$OUT/trace.log" 2>&1
 RC=$?
 set -e
+
+# WHAT THIS RUN ACTUALLY RAN WITH, written beside the capture.
+#
+# A capture that does not say what it ran with is a capture whose numbers
+# cannot be reproduced, and the windowed path is exactly where that bites:
+# the camera and the aspect come from the launcher's catalog, not from
+# anything in this folder (see the note at ARGS). The trace also prints
+# "camera: N of M frames anchored" and "widescreen: ...", so the two can be
+# compared -- and if they disagree, the trace is the one that is right.
+{
+  echo "# what this capture ran with, $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  echo "mods        = $MODS_ON"
+  echo "aspect      = $ASPECT"
+  echo "camera      = $CAMERA"
+  echo "scanlines   = $SCANLINES"
+  echo "frames      = $( [ "$UNLIMITED" = "1" ] && echo unlimited || echo "$FRAMES" )"
+  echo "shot every  = $SHOT_EVERY"
+  echo "cheats      = ${CHEAT_FLAG:-none}"
+  echo "launcher    = $( [ "$LAUNCHER" = "1" ] && echo on || echo off )"
+  echo "command     = $GAME ${ARGS[*]}"
+} > "$OUT/run-args.txt"
 
 # Collect the anchor. `wait` reports the helper's exit status, which is 0/1/2/3
 # and each means something different (see state_anchor.py) -- so it is captured,
