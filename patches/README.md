@@ -21,10 +21,141 @@ Rules:
 
 ## Active patches
 
-**None.** All three that this project carried landed upstream, and the
-submodule pin is now past them — see the table below.
+Two, for the diorama work (`src/sdb_diorama.c`). **Both are strict no-ops
+for every other profile**: a zero-initialized profile behaves exactly as it
+did before, because each new field is an *opt-in* and never an opt-out.
+(That is the whole discipline: a new flag must default to the old
+behaviour, or it is a silent change for everyone who has not heard of it.
+Patch 001 was first written as a positive `sprite_shadows` flag, which
+would have turned the shadows *off* for every profile that did not set it —
+the same question, asked at the wrong level.)
 
-## Landed upstream
+### 001-voxel-screen-sprite-shadows-toggle
+
+**What.** One field on `NesVoxelScreenProfile` — `suppress_sprite_shadows` —
+and one line in the adapter: the adapter passes its hardcoded
+`screen_sprite_shadow` callback to the renderer unless the profile asks for
+the shadows to be suppressed (a NULL callback, the renderer's only
+off-switch). Zero (the default) draws them, exactly as before.
+
+**Why.** SDB's pieces sit in tight 8-px groups (a character is 2×4 pieces
+across 16×32 px), so the per-piece contact shadows read as four separate
+dark blocks under each character. Until there is a grouped one-piece shadow
+to draw instead, the game profile wants none at all.
+
+**Blast radius.** `grep` finds no consumer of `voxel_screen_profile.h`
+besides the adapter itself — in the whole submodule, no other game, test or
+example builds a profile. The renderer's tile-billboard shadow fields keep
+their existing zero-means-off default and are untouched.
+
+**Heading for upstream.** The engine's own `docs/VOXEL_RENDERER.md` already
+describes `sprite_shadow` as a per-game policy callback; this is the profile
+switch that lets a game turn it off.
+
+### 002-voxel-screen-keep-sprite-pixels
+
+**What.** A second profile field, `NesVoxelScreenProfile.keep_sprite_pixels`
+(default zero = today's behaviour), and one branch in the adapter's tile
+sampler: a pixel the sprite mask covers is taken from the source picture
+instead of being replaced by the cell's dominant colour.
+
+**Why.** The sprite mask covers a sprite's whole OAM box, and the cell's
+dominant colour is computed from the cell's *unmasked* pixels — so a cell a
+sprite covers completely has none, and the substitution falls back to the
+backdrop. The floor of the scene therefore has a **hole** where the sprite
+was, and since the sprite is drawn as a *standing* card the hole does not
+line up with it: the result is a dark block beside every character, in the
+shape of the character's piece boxes (four of them, in odd shapes, under one
+2×4-piece character). Super Dodge Ball's profile now puts the machine's own
+sprite-free background (`cyc_render_background()`) under the sprites in the
+picture it hands the scene, so keeping the source pixels puts the *court*
+there and the standing card is the only copy of the character.
+
+**Blast radius.** Same as 001: no other consumer of the profile exists, and
+the default path is byte-for-byte the old one.
+
+**Heading for upstream.** Two profile-level switches on the same adapter
+(`suppress_sprite_shadows`, `keep_sprite_pixels`) are the natural shape of
+the API: the adapter decides how the game profile's picture is turned into
+a floor, and the game profile says how.
+
+## Example commit messages (if upstreamed)
+
+Each patch is self-contained and ready to be submitted as a single PR. The
+commit message for each should read roughly like this.
+
+### 001-voxel-screen-sprite-shadows-toggle
+
+```
+voxel_screen_profile: let a game profile turn sprite contact shadows off
+
+The adapter unconditionally registers the hardcoded screen_sprite_shadow
+callback (one contact shadow per sprite piece, 0.60 scale / 0.32 opacity),
+and the renderer's only off-switch is a NULL callback or zero strength. A
+game profile had no way to suppress them.
+
+Add a `suppress_sprite_shadows` field to NesVoxelScreenProfile and gate the
+callback in nes_voxel_screen_update:
+
+    scene.sprite_shadow = profile->suppress_sprite_shadows
+        ? NULL : screen_sprite_shadow;
+
+A zero-initialized profile keeps the existing behaviour (shadows drawn), so
+no existing title moves. Super Dodge Ball's pieces sit in tight 8-px
+groups -- a character is 2x4 pieces across 16x32 px -- so the per-piece
+shadows read as four separate dark blocks under each character; its profile
+sets the field.
+
+Strictly additive: one field, one line, no change to a profile that does
+not ask.
+```
+
+### 002-voxel-screen-keep-sprite-pixels
+
+```
+voxel_screen_profile: let a profile keep the source pixels under sprites
+
+The adapter's sprite mask covers a sprite's whole OAM box, and the cell's
+dominant colour (the substitute written into a masked pixel) is computed
+from the cell's UNMASKED pixels. A cell a sprite covers completely has
+none, so the substitute falls back to the backdrop -- a hole in the floor
+that reads as a dark block beside every character.
+
+Add a `keep_sprite_pixels` field. When it is set, a masked pixel keeps the
+source picture's pixel instead of the substitute. A profile that has put
+the game's own background under the sprites (the machine's sprite-free
+background) gets the court there, and the standing card is the only copy
+of the character.
+
+Default zero keeps today's behaviour, so no existing title moves. Strictly
+additive: one field, one branch.
+```
+
+### Notes on both
+
+- Both patches are strictly additive: a zero-initialized profile behaves
+  exactly as it did before (001 because the flag is a *suppress*, 002
+  because zero keeps the substitute). That is the discipline applied here
+  after the first version of 001 turned the shadows off for everyone.
+- Both change the struct layout (two new fields), so any positional
+  initializer of `NesVoxelScreenProfile` breaks at compile time rather
+  than silently. There is no other consumer of the struct in the tree today
+  (`grep` finds none), so there is no build breakage to land.
+- They are independent: 001 can be taken alone (it touches only the
+  adapter's callback line), and 002 can be taken alone (it touches only
+  the adapter's tile sampler). Taking both gives a profile the full set
+  of controls over how its picture is turned into a floor.
+- The docs in `docs/VOXEL_RENDERER.md` describe `sprite_shadow` as a
+  per-game policy callback; 001 is the profile switch that doc implies. 002
+  adds a genuinely new control and would need a line there.
+- Evidence for both is in `docs/diorama.md` (the v0 profile section and
+  the traps) and in the project's own captures: the dark blocks under the
+  characters are the masked cells, and the contact shadows read as four
+  separate dark blocks because a character is 2x4 pieces across 16x32 px.
+- If upstream prefers shadows by default, 001's natural landing is an
+  explicit enum (`sprite_shadows = DEFAULT | ON | OFF`) rather than a
+  suppress flag; the current form is the smallest change that preserves
+  the old behaviour.
 
 | Patch | Upstream PR | What it is now |
 |---|---|---|

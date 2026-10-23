@@ -99,6 +99,14 @@
 #                   state file is not a capture, and the command line is the
 #                   part of the state that actually takes effect.
 #   SDB_SCANLINES   ppu-overclock scanlines, 0..262   (default 262, the manifest's)
+#   SDB_DIORAMA     the diorama (2.5D) view: 1 on, 0 off     (default 0, OFF)
+#                   Passed as --diorama on the COMMAND LINE both ways (not
+#                   written into the catalog), for the same reason as the
+#                   camera: the windowed host ignores --mods-root and reads
+#                   the launcher's catalog beside the executable, so a catalog
+#                   selection never reaches this capture, and the default
+#                   being OFF means a capture is never accidentally diorama'd
+#                   by whatever the launcher last saved. docs/diorama.md.
 #   SDB_SHOT_EVERY  PRESENT every N frames               (default 1, which is only
 #                   affordable because the scale is pinned -- see the measured
 #                   note on the config below before raising WindowScale).
@@ -292,6 +300,17 @@ if [ "$SCANLINES" -gt 262 ]; then
     echo "play_record: SDB_SCANLINES must be 0..262, got $SCANLINES" >&2
     exit 2
 fi
+# The diorama is forced ON and OFF by the command line (see SDB_DIORAMA); a
+# value is required, and anything but 0/1 is a typo -- refuse here with the
+# valid list instead of letting atoi() read "on" as 0 in the option handler.
+DIO="${SDB_DIORAMA:-0}"
+case "$DIO" in
+    0|1) ;;
+    *)
+        echo "play_record: SDB_DIORAMA=$DIO is not a toggle." >&2
+        echo "             valid: 0 (off, the default), 1 (on)" >&2
+        exit 2 ;;
+esac
 VECTOR="${SDB_VECTOR:-}"
 CHEAT="${SDB_CHEAT:-}"
 CHEATS="${SDB_CHEATS:-}"
@@ -482,6 +501,21 @@ cp -r build-cycle/mods "$OUT/mods"
     done
 } > "$OUT/mods/state.toml"
 
+# The WINDOWED host ignores --mods-root: it reads the catalog beside the
+# executable (cyc_sdl.c:202-205) and REWRITES that file on exit with whatever
+# it thought the state was. So the private copy above is not what a windowed
+# capture reads -- the launcher-side catalog is, and it is whatever the LAST
+# run left behind. That is how a capture asked for the character-flicker
+# feature and ran without it: the selection had drifted, and nothing in the
+# run's own output said so. Write our catalog there too, before the run.
+#
+# The rewrite on exit is why this is not enough on its own: the NEXT capture
+# reads whatever this one left. The script writes the catalog before every
+# run, so the selection is the script's every time -- and the trace's
+# "flicker:" line is the check that it took ("flicker: N of M presented list
+# entries withheld" is printed only when the feature ran).
+cp "$OUT/mods/state.toml" build-cycle/mods/state.toml
+
 # --widescreen is NOT the same thing as the widescreen feature. The flag is
 # handled in our own option parser and calls sdb_ws_set_aspect() directly, so it
 # installs the compositor whether or not the feature is in state.toml. Passing it
@@ -520,6 +554,7 @@ if [ "$ANCHOR" != "0" ]; then
         echo "    anchor  -> $OUT/state.bin at frame $ANCHOR, probe +$ANCHOR_PROBE"
     fi
 fi
+echo "    diorama -> $DIO (forced on the command line, docs/diorama.md)"
 echo "    captures-> $CAPTURES (sdbw/sdbc/sdbv/sdbb/sdbp in trace.log)"
 echo "    trace   -> $OUT/trace.log"
 echo "    shots   -> $OUT/w_<frame>.png (every $SHOT_EVERY)"
@@ -591,6 +626,7 @@ ARGS=( "$ROM"
 if [ "$WS_ON" = "true" ]; then
   ARGS+=( --widescreen "$ASPECT" --camera "$CAMERA" )
 fi
+ARGS+=( --diorama "$DIO" )
 if [ "${ON[ppu-overclock]:-false}" = "true" ]; then
   ARGS+=( --ppu-overclock "$SCANLINES" )
 fi
@@ -659,6 +695,7 @@ set -e
   echo "mods        = $MODS_ON"
   echo "aspect      = $ASPECT"
   echo "camera      = $CAMERA"
+  echo "diorama     = $DIO"
   echo "scanlines   = $SCANLINES"
   echo "frames      = $( [ "$UNLIMITED" = "1" ] && echo unlimited || echo "$FRAMES" )"
   echo "shot every  = $SHOT_EVERY"
@@ -741,6 +778,9 @@ REC_STEPS=$(grep -oE '^# [0-9]+ frames, [0-9]+ input steps' "$OUT/repro.input" |
 # picture than the capture it came from.
 WS_FLAG=""
 if [ "$WS_ON" = "true" ]; then WS_FLAG="--widescreen $ASPECT"; fi
+# The diorama reaches the replay for the same reason: the capture ran with it,
+# so a replay without the flag is a different picture.
+DIO_FLAG="--diorama $DIO"
 
 # A cheat that does not reach the replay is worse than no cheat: the capture and
 # the run measured from it would be different machines for a reason nothing in
@@ -765,7 +805,7 @@ cat >> "$OUT/repro.input" <<EOF
 #
 #   cd "$PWD" && SDB_TRACE=1 ./build-cycle/nes_game "roms/Super Dodge Ball (USA).nes" \\
 #       --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros \\
-#       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$CHEAT_CONT \\
+#       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \\
 #       --present-out $OUT/r_ --present-every 1
 #
 # MEASURED 2026-10-13, and do not assume it: this replay is NOT byte-faithful to
@@ -794,7 +834,7 @@ cat >> "$OUT/repro.input" <<EOF
 #   cd "$PWD" && SDB_TRACE=1 ./build-cycle/nes_game "$ROM" \\
 #       --load-state $OUT/state.bin --frames $REC_FRAMES \
 #       --input $OUT/repro.input --ram-init zeros \\
-#       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$CHEAT_CONT \
+#       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \
 #       --save-state $P_MEM:$OUT/replay.bin
 #
 #   python3 tools/state/state_check.py $OUT
@@ -834,7 +874,7 @@ cat >> "$OUT/repro.input" <<EOF
 #   cd "$PWD" && SDB_TRACE=1 ./build-cycle/nes_game "$ROM" \\
 #       --load-state $OUT/state.bin --frames $REC_FRAMES \
 #       --input $OUT/repro.input --ram-init zeros \\
-#       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG
+#       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG
 #
 # --frames is still the TOTAL ($REC_FRAMES), not the frames after the anchor: the
 # save state carries the host's frame counter and --load-state continues from it.
@@ -851,7 +891,7 @@ echo
 echo "Replay it with:"
 echo "  SDB_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
 echo "      --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros \\"
-echo "      --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$CHEAT_CONT \\"
+echo "      --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \\"
 echo "      --present-out $OUT/r_ --present-every 1 2> $OUT/replay.log"
 
 if [ "$ANCHOR_OK" = "1" ]; then
@@ -863,7 +903,7 @@ if [ "$ANCHOR_OK" = "1" ]; then
     echo "  SDB_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
     echo "      --load-state $OUT/state.bin --frames $REC_FRAMES \\"
     echo "      --input $OUT/repro.input --ram-init zeros \\"
-    echo "      --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$CHEAT_CONT \\"
+    echo "      --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \\"
     if [ -n "$P_MEM" ]; then
         echo "      --save-state $P_MEM:$OUT/replay.bin \\"
     fi

@@ -11,6 +11,10 @@
 #   - ... HOST_EXTRAS src/sdb_host_extras.c    the no-sprite-limit mod
 #         src/sdb_cheats.c       libretro .cht cheats (a separate unit: it
 #                                writes guest RAM, the other three do not)
+#         src/sdb_diorama.c      the diorama view (a separate unit: it
+#                                consumes the whole present chain's output,
+#                                docs/diorama.md) plus the engine's voxel
+#                                renderer it drives
 #   - a post-build copy of mods/ beside the executable (preloaded packages)
 #   - ... and of cheats/, for the same reason RetroArch keeps a cheats/ dir
 cmake_minimum_required(VERSION 3.20)
@@ -89,7 +93,28 @@ nesrecomp_add_cycle_game(nes_game
     GAME_ID "${NESRECOMP_GAME_ID}"
     HOST_EXTRAS "${CMAKE_CURRENT_LIST_DIR}/src/sdb_host_extras.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_cheats.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_diorama.c"
     ${options})
+
+# The diorama view (src/sdb_diorama.c) rides the engine's presentation-only
+# voxel renderer. The cycle host reaches it through cyc_presentation.c (the
+# cycle adapter, external/nesrecomp/docs/CYCLE-MOD-ADAPTERS.md) plus the two
+# shared sources, compiled with NESRECOMP_CYCLE_PRESENTATION so they read the
+# cycle machine instead of the legacy function-level runner. Headless runs
+# never present, and the sources are presentation-only, so they harm nothing
+# when linked everywhere.
+target_sources(nes_game PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/cyc/cyc_presentation.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_renderer.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_screen_profile.c"
+    # the voxel adapter reads camera keybinds through it (read-only there)
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/keybinds.c")
+set_source_files_properties(
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_renderer.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_screen_profile.c"
+    PROPERTIES COMPILE_DEFINITIONS "NESRECOMP_CYCLE_PRESENTATION")
+target_include_directories(nes_game PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/include")
 
 # The executable's file name. OUTPUT_NAME, not the target's name: renaming
 # the target would move build-cycle/nes_game and break every tool and gate

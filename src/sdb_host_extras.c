@@ -66,6 +66,7 @@
 #include "mod_function_hooks.h"
 #include "mod_runtime.h"
 #include "sdb_cheats.h"
+#include "sdb_diorama.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -615,6 +616,36 @@ static int s_build_count;
 static int s_build_peak;              /* largest s_build_count seen this frame */
 static SdbSprite s_done[SDB_MAX_SPRITES];    /* last list that finished */
 static int s_done_count;
+
+/* The list as PRESENTED this frame, for the diorama (see sdb_diorama.h): the
+ * objects the GAME culled are in it -- it is bigger than the machine's OAM --
+ * and the scene needs them to give those objects cards instead of leaving
+ * them flat in the floor. */
+static uint8_t s_presented[SDB_MAX_SPRITES * 4];
+static int s_presented_count;
+
+static void sdb_flicker_store_presented(const SdbSprite *list, int count)
+{
+    int n = count > SDB_MAX_SPRITES ? SDB_MAX_SPRITES : count;
+    int i;
+    for (i = 0; i < n; i++) {
+        s_presented[i * 4 + 0] = list[i].y;
+        s_presented[i * 4 + 1] = list[i].tile;
+        s_presented[i * 4 + 2] = list[i].attr;
+        s_presented[i * 4 + 3] = list[i].x;
+    }
+    s_presented_count = n;
+}
+
+int sdb_flicker_presented_list(uint8_t *out, int max)
+{
+    int n = s_presented_count;
+    if (!out || max <= 0) return 0;
+    if (n > max) n = max;
+    memcpy(out, s_presented, (size_t)n * 4);
+    return n;
+}
+
 static int s_overflow;
 static uint8_t s_prev_cursor;          /* previous capture's cursor value */
 static int s_list_lost;                /* lists that hit the backstop */
@@ -2443,7 +2474,7 @@ static int sdb_ws_margin_pass(uint32_t *canvas, int cw)
 
 static int sdb_ws_margin_pass(uint32_t *canvas, int cw);
 
-static const uint32_t *sdb_present(void *ctx, int *width, int *height)
+static const uint32_t *sdb_present_base(void *ctx, int *width, int *height)
 {
     (void)ctx;
     int cw, ch;
@@ -2493,6 +2524,14 @@ static const uint32_t *sdb_present(void *ctx, int *width, int *height)
     if (s_trace)
         fprintf(stderr, "sdbq f=%ld n=%d ret=%d hid=%d\n", s_frame,
                 s_retired_frame ? s_retired_frame : count, s_retired_frame, s_hidden_slots);
+
+    /* The list as presented, for the diorama: the objects the GAME culled are
+     * in it, and the scene needs them to give those objects cards instead of
+     * leaving them flat in the floor. Stored here, before the paths that
+     * return early: a frame the mod draws nothing on still has a list, and
+     * the scene must not resurrect objects the picture does not show. */
+    sdb_flicker_store_presented(list, count);
+
 
     /* Put every entry that can be matched to a sprite the machine is holding
      * at that sprite's X. See sdb_reconcile for why moving it beats dropping
@@ -2655,7 +2694,6 @@ blit:
      * sprite and is still intact in OAM because the cursor never wraps onto it. */
     for (int i = count - 1; i >= 0; i--)
         sdb_blit(&list[i], s_picture, 256, 240, 0);
-
     {
         const uint8_t *oam = cyc_render_oam();
         SdbSprite front = { oam[0], oam[1], oam[2], oam[3] };
@@ -2988,6 +3026,7 @@ static void sdb_power_on(void *ctx)
     const char *t = getenv("SDB_TRACE");
     s_trace = t && t[0] == '1';
     sdb_cheats_set_trace(s_trace);
+    sdb_diorama_set_trace(s_trace);
     {
         const char *p = getenv("SDB_TRACE_PARTS");
         s_trace_parts = p && p[0] == '1';
@@ -3198,6 +3237,7 @@ static const CycHostOption SDB_OPTIONS[] = {
     { "--widescreen", true, "present 16:9 / 21:9 / 32:9 / fit instead of stock 4:3" },
     { "--camera", true, "follow = the view pans with the game; locked = the whole court is shown at once" },
     { "--overscan", false, "drop the blank scanlines a CRT hid at the top and bottom" },
+    { "--diorama", true, "present the picture as a tilted-floor diorama scene (0/1; default follows the launcher)" },
     { "--margin-sprites", true, "background-only widescreen margins: do NOT draw the players the game culled off-screen (default is to draw them)" },
     { "--record-input", true, "record the live controller to an --input vector as you play, for replaying headless afterwards" },
     { "--cheat", true, "arm a libretro cheat code now, e.g. --cheat 058B:FF; repeat, or join several with ';'" },
@@ -5048,10 +5088,27 @@ static bool sdb_option(void *ctx, const char *name, const char *value)
         /* Cheats are a separate translation unit; -1 means "not ours". Order
          * matters: an option given on the command line has to beat the launcher's
          * saved selection, and this runs after the mods activate. */
+        int rc = sdb_diorama_option(name, value);
+        if (rc >= 0) return rc != 0;
+    }
+    {
+        /* Cheats are a separate translation unit; -1 means "not ours". Order
+         * matters: an option given on the command line has to beat the launcher's
+         * saved selection, and this runs after the mods activate. */
         int rc = sdb_cheats_option(name, value);
         if (rc >= 0) return rc != 0;
     }
     return false;
+}
+
+/* The window's actual present call: the game's stack first (widescreen's
+ * canvas, the flicker mod's sprite layer), then the diorama view when the
+ * feature is on. The diorama receives whatever the layer beneath it composed
+ * and returns it unchanged whenever it declines -- docs/diorama.md. */
+static const uint32_t *sdb_present(void *ctx, int *width, int *height)
+{
+    const uint32_t *p = sdb_present_base(ctx, width, height);
+    return sdb_diorama_present(p, width, height);
 }
 
 /* The real definition, here rather than at the forward declaration so
@@ -5062,6 +5119,7 @@ static CycHostExtras SDB_EXTRAS = {
     .frame_begin = sdb_frame_begin,
     .frame_end = sdb_frame_end,
     .input = sdb_input,
+    .event = sdb_diorama_event,
     .options = SDB_OPTIONS,
     .option_count = sizeof SDB_OPTIONS / sizeof SDB_OPTIONS[0],
     .option = sdb_option,
@@ -5106,9 +5164,11 @@ static void register_sdb_mods(void)
     if (!nes_mod_register_activation_plugin("super-dodge-ball.character-flicker", sdb_enable) ||
         !nes_mod_register_activation_plugin("super-dodge-ball.ppu-overclock", sdb_oc_enable) ||
         !nes_mod_register_activation_plugin("super-dodge-ball.widescreen", sdb_ws_enable) ||
+        !nes_mod_register_activation_plugin("super-dodge-ball.diorama", sdb_diorama_enable) ||
         !nes_mod_register_reset_callback(sdb_disable) ||
         !nes_mod_register_reset_callback(sdb_oc_disable) ||
-        !nes_mod_register_reset_callback(sdb_ws_disable))
+        !nes_mod_register_reset_callback(sdb_ws_disable) ||
+        !nes_mod_register_reset_callback(sdb_diorama_disable))
         fprintf(stderr, "sdb: mod registration failed\n");
     for (unsigned i = 0; i < sizeof sites / sizeof sites[0]; i++)
         if (!nes_mod_register_function_entry_plugin(SDB_HOOK_IDS[i], sites[i].addr, sites[i].fn))

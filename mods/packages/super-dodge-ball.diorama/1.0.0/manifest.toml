@@ -1,0 +1,59 @@
+# Preloaded mod package for Super Dodge Ball. Single-line values only: the
+# manifest parser is line-based (key = value, [[section]]), with # comments.
+#
+# One feature, default-disabled:
+#   diorama  present the machine's own picture as a tilted-floor scene -- the
+#            "2.5D" look, here named diorama. It rides the engine's
+#            presentation-only voxel renderer (voxel_renderer.c through its
+#            screen-grid adapter and the cyc presentation adapter); the guest
+#            is untouched, like every presentation mod. docs/diorama.md is the
+#            plan and carries the gates.
+#
+# The tilt is one integer option (the scene's camera pitch); the rest of the
+# camera is the adapter's orbit camera and stays internal until a play session
+# asks to expose it.
+#
+# This package is DATA ONLY -- a declaration of a feature whose implementation
+# is src/sdb_diorama.c plus the engine sources it drives, compiled into
+# nes_game and registered by the stable id below. A .nesmod archive cannot
+# carry native code (see the framework's docs/MOD_PACKAGES.md), so the licence
+# here necessarily matches the licence of the code that does the work; it is
+# not separately licensed.
+format_version = 1
+id = "super-dodge-ball.diorama"
+version = "1.0.0"
+name = "Diorama"
+author = "Super Dodge Ball Recomp"
+description = "Presents the picture as a tilted-floor diorama scene -- the same pixels, viewed like a tabletop. Presentation only."
+license = "PolyForm-Noncommercial-1.0.0"
+
+[[target]]
+game_id = "super-dodge-ball"
+rom_crc32 = "689971f9"
+
+[[feature]]
+id = "diorama"
+name = "Diorama"
+description = "View the court as a tilted-floor diorama (2.5D). The game itself never changes."
+group = "Display"
+default_enabled = false
+
+# The scene's camera pitch, in degrees: the diorama's tilt. 5 is nearly
+# straight-on, 85 nearly top-down.
+[[option]]
+feature = "diorama"
+id = "pitch"
+label = "Camera pitch (degrees)"
+type = "integer"
+default = 35
+min = 5
+max = 85
+step = 1
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It reads the pitch above via nes_mod_option_value(), fills the game profile
+# and arms the present filter; its reset callback stands the view down and
+# the picture reverts to whatever the stack beneath it produced.
+[[plugin]]
+feature = "diorama"
+id = "super-dodge-ball.diorama"

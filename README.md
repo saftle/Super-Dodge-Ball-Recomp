@@ -107,8 +107,8 @@ It prints exactly what is missing and stops rather than failing later.
 
 ## What this recomp adds
 
-Three mods, all in the launcher's **Mods** screen, all **off by default**. With all
-three off the build is byte-identical to the unmodded game. Cheats are a fourth
+Four mods, all in the launcher's **Mods** screen, all **off by default**. With all
+four off the build is byte-identical to the unmodded game. Cheats are a fifth
 thing and are reached differently — see [Cheats](#cheats) below.
 
 They are ordinary mod packages — manifests in `mods/packages/`, selectable and
@@ -247,6 +247,38 @@ Eleven placement and boundary bugs were found and fixed while auditing the margi
 **ten of them only by playing the game** and replaying the session. If something
 looks wrong near an edge, [recording a playthrough](#recording-a-playthrough) is
 the fastest route to a frame number.
+
+### Diorama
+
+*Mods screen → Display*
+
+A **2.5D tilted-floor view** of the machine's own picture, through the engine's
+built-in voxel renderer. The court tilts, the sprites stand as cards on it, the
+HUD band (rows 0–47) stays flat above it. Presentation only — the guest is
+untouched (byte-identical `--frame-log` with it on vs off).
+
+It is deliberately a **scene of the machine's 256 columns**, not the wide world:
+the camera is the adapter's eased orbit, the floor is flat in v0, and the
+background relief (end-wall arches, crowd) is stage-3 work. It runs at stock
+width and on widescreen's composed canvas, where the wide margins become sky
+below row 48 while a scene is presented and the top band is restored
+full-width in our unit.
+
+**Known limits:**
+- **The court does not fit under the court camera.** The scene's world is the
+  machine's screen, so under `locked` it shows a 256-column slice magnified,
+  and the players the machine culled are not in it. Showing the whole 440-column
+  court needs a grid that spans the canvas — stage-5 work.
+- **The ball pulls away from the player.** A card stands on the floor at the
+  depth of its own bottom row, so the ball at the hip and the feet are at
+  different depths and the perspective moves them apart (measured: they touch in
+  the flat picture, 8 px apart in the scene).
+- **The background no longer occludes the sprites.** The floor is flat in v0,
+  so the court's fence has no depth to hide behind. Stage-3 relief.
+
+The engine changes it needs (two additive profile fields, both strict no-ops
+for any other game) are in `patches/001` and `patches/002`; details in
+`docs/diorama.md`.
 
 ### PPU overclocking
 
