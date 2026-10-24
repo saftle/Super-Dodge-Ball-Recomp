@@ -52,6 +52,13 @@ Copyright Sam Lantinga and contributors.
 legacy runner and apply to nothing; they are used under the same PolyForm
 Noncommercial terms. See `patches/README.md`.
 
+**Band-limited audio (patch 003)** is original code written for this project
+from the Nyquist–Shannon sampling theorem and the standard four-term
+Blackman-Harris window. It does not incorporate `blip_buf`, Blargg's code, or
+any other audio library, and no third-party audio source is vendored or
+redistributed. The technique is commonly called band-limited step synthesis;
+the implementation here is independent.
+
 **Engine changes this project contributed.** Five upstream pull requests in
 `mstan/nesrecomp` came from this project. All of them live in
 `external/nesrecomp` and carry that repository's license and attribution — the

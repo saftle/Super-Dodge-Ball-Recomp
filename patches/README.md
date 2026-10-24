@@ -21,14 +21,18 @@ Rules:
 
 ## Active patches
 
-Two, for the diorama work (`src/sdb_diorama.c`). **Both are strict no-ops
-for every other profile**: a zero-initialized profile behaves exactly as it
-did before, because each new field is an *opt-in* and never an opt-out.
-(That is the whole discipline: a new flag must default to the old
+Three. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
+**strict no-ops for every other profile**: a zero-initialized profile behaves
+exactly as it did before, because each new field is an *opt-in* and never an
+opt-out. (That is the whole discipline: a new flag must default to the old
 behaviour, or it is a silent change for everyone who has not heard of it.
 Patch 001 was first written as a positive `sprite_shadows` flag, which
 would have turned the shadows *off* for every profile that did not set it —
 the same question, asked at the wrong level.)
+
+**003 is the audio synthesizer** and follows the same rule at the engine API
+instead of the profile: `CYC_AUDIO_SYNTH_LEGACY` stays the default, so any game
+that does not ask for the new mode produces byte-identical PCM.
 
 ### 001-voxel-screen-sprite-shadows-toggle
 
@@ -78,6 +82,55 @@ the default path is byte-for-byte the old one.
 (`suppress_sprite_shadows`, `keep_sprite_pixels`) are the natural shape of
 the API: the adapter decides how the game profile's picture is turned into
 a floor, and the game profile says how.
+
+### 003-band-limited-audio
+
+**What.** A second synthesis mode, `CYC_AUDIO_SYNTH_BAND_LIMITED`, selected
+with `cyc_set_audio_synthesis()` before `cyc_audio_enable()` and reported by
+`cyc_audio_synthesis()` (`cyc_core.h`, with no-audio stubs in
+`tric_core.cpp`). It replaces the legacy per-output-sample **box average** with
+**band-limited step synthesis** of the post-mixer waveform: each per-cycle
+level change is spread over a 65-tap windowed-sinc kernel (four-term
+Blackman-Harris window, 256 tabulated phases, linear interpolation, unit DC
+per phase) and accumulated in a 256-slot delta ring. `CYC_AUDIO_SYNTH_LEGACY`
+is the enum's zero value and remains the default.
+
+**Why.** The legacy path is a boxcar decimator: average the mixer level over
+the ~37.29 CPU cycles between 48 kHz samples and keep one. It does not
+low-pass before the rate reduction, so mixer edges above the output Nyquist
+fold back into the audible band. Measured through the engine's own test, a
+30 kHz mixer sine leaves an 18 kHz alias at **23.1%** of its amplitude and a
+47 kHz one leaves 1 kHz at **1.88%**; with the new mode both are **below
+1e-6**. That folded energy is the grit/edge in the old output. Exact pitch was
+never wrong — channel clocks, the nonlinear mixer and the analog output stage
+are untouched.
+
+**Blast radius.** The selection is copied from a process-static request at
+`apu_audio_enable()`, and no other code path changes. Every game that does not
+call the setter gets the old PCM byte for byte. Super Dodge Ball calls it once
+in `sdb_power_on`. Machine state is unchanged: `cyc_console_audio_test` compares
+30 frames of `cyc_mem_state_hash() ^ cyc_hw_state_hash() * 31` across all four
+{NES, Famicom} × {legacy, band-limited} combinations, and SDB's 1800-frame
+`--hash-out` is identical between modes. `--frame-log` never carried audio, so
+TAS and save-state gates are unaffected.
+
+**Cost and timing.** 65 multiply-adds per mixer-level change. Measured on SDB:
+**14.73 s** vs **14.54 s** over 1800 headless frames including WAV encoding
+(+1.3%). The kernel is centred on the exact sub-sample transition, so the
+sample time base is unchanged; the only new delay is the fixed 32-output-sample
+lookahead (0.67 ms at 48 kHz, gone at startup) and a stream that ends 31
+samples shorter over the same frame count.
+
+**Heading for upstream.** A generic opt-in audio mode, not a game hook: the
+engine's existing console output stage, channel clocks and mixer are shared.
+The kernel is **clean-room** from the sampling theorem and the standard
+four-term Blackman-Harris window; no `blip_buf`, Blargg or other copyleft
+source is used or copied.
+
+**Evidence.** `cyc_console_audio_test` (183 checks: in-band gain, alias
+rejection, and machine state across the four combinations); an 1800-frame
+`sdb_throw` A/B where explicit legacy is byte-identical to the pre-change WAV;
+`docs/research.md` §37; `tools/audio/`.
 
 ## Example commit messages (if upstreamed)
 
@@ -131,7 +184,34 @@ Default zero keeps today's behaviour, so no existing title moves. Strictly
 additive: one field, one branch.
 ```
 
-### Notes on both
+### 003-band-limited-audio
+
+```
+cyc audio: add opt-in band-limited synthesis of the mixer waveform
+
+The cycle backend's audio output averages the mixer level over the ~37.3
+CPU cycles between output samples and keeps one. That boxcar decimates
+without a low-pass, so mixer edges above the output Nyquist fold back:
+a 30 kHz input leaves an 18 kHz alias at 23% of its amplitude, and 47 kHz
+leaves 1 kHz at 1.9% (measured through the engine's own test).
+
+Add CYC_AUDIO_SYNTH_BAND_LIMITED, selected with
+cyc_set_audio_synthesis() before cyc_audio_enable(). Each per-cycle level
+change is convolved with a 65-tap windowed-sinc kernel (four-term
+Blackman-Harris, 256 tabulated phases, linear interpolation, unit DC per
+phase) into a delta ring. The kernel is centred on the exact sub-sample
+transition, so the output time base is unchanged; only the lookahead
+(HALF = 32 output samples, 0.67 ms at 48 kHz) is new.
+
+CYC_AUDIO_SYNTH_LEGACY remains the default and is bit-identical to the
+old path, so no existing title moves. The console output stage, channel
+clocks and nonlinear mixer are shared, and machine state is unchanged
+across the four console x synthesis combinations over 30 frames. In-band
+gain is unchanged (1 kHz within 0.2%); 30 kHz and 47 kHz aliases fall
+below 1e-6.
+```
+
+### Notes on 001 and 002
 
 - Both patches are strictly additive: a zero-initialized profile behaves
   exactly as it did before (001 because the flag is a *suppress*, 002
@@ -156,6 +236,21 @@ additive: one field, one branch.
   explicit enum (`sprite_shadows = DEFAULT | ON | OFF`) rather than a
   suppress flag; the current form is the smallest change that preserves
   the old behaviour.
+
+### Note on 003
+
+- The default is the proof of no regression: `CYC_AUDIO_SYNTH_LEGACY` is
+  value zero, and `cyc_audio_enable()` copies the request only when audio
+  starts, so no existing title's samples move. The SDB A/B confirms it
+  byte-for-byte, not just by inspection.
+- The lookahead is a property of a causal implementation of a symmetric
+  kernel, not a second timing model. A reader comparing sample counts sees
+  `N - (HALF - 1)` samples over the same frame count and a first sample that
+  still corresponds to output time 0.
+- If upstream already has a resampler preference, the mode belongs behind
+  that API rather than a second one. The synthesizer itself is independent of
+  any buffer library: it needs only the per-cycle level, the output rate and
+  a delta ring.
 
 | Patch | Upstream PR | What it is now |
 |---|---|---|

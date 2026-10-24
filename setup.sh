@@ -41,7 +41,7 @@ else
     echo "WARNING: pip install failed — continuing without Python deps (nesasm/round-trip tooling unavailable, game build unaffected)."
 fi
 
-# ---- NESRecomp submodule (pristine upstream; cycle backend needs no patches) ----
+# ---- NESRecomp submodule (pristine upstream; active patches applied below) ----
 # Check out the revision this repo records, never origin/master. Floating the
 # pin here silently upgraded the engine 26 commits without anyone asking, and
 # left the working tree disagreeing with the recorded commit. Bump it
@@ -61,7 +61,7 @@ echo "nesrecomp: $(git -C "${SCRIPT_DIR}/external/nesrecomp" rev-parse --short H
 # ---- Game-specific runner patches (re-applied after every submodule checkout) ----
 # Active patches live in patches/*.patch (sorted order); patches/archived/ holds
 # dormant ones that setup.sh deliberately ignores. See patches/README.md.
-# There are none active: all three landed upstream (PRs #66, #67, #69).
+# Three active: 001/002 (diorama profile flags) and 003 (band-limited audio).
 if ls "${SCRIPT_DIR}"/patches/*.patch >/dev/null 2>&1; then
     echo ""
     echo "Applying game patches to NESRecomp submodule..."

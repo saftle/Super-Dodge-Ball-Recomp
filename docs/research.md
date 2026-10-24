@@ -39,6 +39,14 @@ compositor does all three. Only the flicker fix changes guest behaviour, and onl
 its culling half; overclocking changes console *timing*; **widescreen changes nothing at
 all** — it reads the nametable the frame already wrote and re-presents the picture.
 
+**Audio: band-limited synthesis, selected by this game (patch 003, §37).** The legacy
+path's per-sample box average decimates without a low-pass, so mixer edges above 24 kHz
+fold into the audible band — a 30 kHz component survives as an 18 kHz alias at **23%**
+of its amplitude. Super Dodge Ball selects a clean-room band-limited step synthesizer
+(65-tap windowed sinc, four-term Blackman-Harris, 256 phases) at power-on. Pitch, channel
+clocks, the nonlinear mixer and the console output stage are unchanged; the engine
+default stays the legacy path, so every other game's PCM is byte-identical.
+
 **Widescreen: the margins are already in the nametable, and so are the sprites** (§25, §26).
 Presenting 16:9 / 21:9 / 32:9 (426 / 560 / 854 columns) needed **no engine patch** — the widths
 and the compositor API are already upstream. The court's world is a 512-pixel looping stadium
@@ -877,10 +885,13 @@ annotations from there).
 
 ## 10. NESRecomp Submodule Status
 
-**Tracks `mstan/nesrecomp` `origin/master` (currently `f15f1c4`), pinned.** The
-checked-out tree is **clean**: this project carries no active submodule patches.
-The three it used to carry — 006 PPU-overclock MMC1, 007 window VSync, 008 ROM
-read substitution — all landed upstream (PRs #66, #67, #69; see
+**Tracks `mstan/nesrecomp` `origin/master` (currently `82226e0`), pinned.** The
+checked-out tree is **dirty by design**: `setup.sh` applies the three active
+patches after checkout — `001-voxel-screen-sprite-shadows-toggle`,
+`002-voxel-screen-keep-sprite-pixels` (both opt-in profile fields for the
+diorama) and `003-band-limited-audio` (an opt-in synthesis mode, legacy default;
+§37). The three it used to carry — 006 PPU-overclock MMC1, 007 window VSync, 008
+ROM read substitution — all landed upstream (PRs #66, #67, #69; see
 `patches/README.md` for what upstream changed while taking them); archived
 legacy-runner patches stay unapplied. The retried-legacy 002 S-latch guard is drafted in
 plan.md. Our game project is the repo-root `CMakeLists.txt`, which wraps the submodule's
@@ -906,7 +917,7 @@ backend this project plays on. The full attribution is in `NOTICE.md`.
 
 ## 11. Current Project Build State
 
-- **nesrecomp submodule**: `mstan/nesrecomp` `f15f1c4` (origin/master), pinned; **clean tree** — no active patches (they landed upstream as #66/#67/#69) — see §10
+- **nesrecomp submodule**: `mstan/nesrecomp` `82226e0` (origin/master), pinned; the working tree carries the three active patches (`patches/001`–`003`) and nothing else — see §10, §37
 - **Game project**: repo-root `CMakeLists.txt` (adds `CXX`/`MODS`/`GAME_ID`/`HOST_EXTRAS`); builds `build-cycle/nes_game`
 - **Generated C code**: `build-cycle/cycle-nes_game/<rev>/generated/game_cyc*.c`, gitignored, one revision dir per ROM/config revision
 - **Builds**: `build-cycle/` only (the legacy `build/` and `build-diag/` are gone with the legacy runner)
@@ -5495,3 +5506,143 @@ trace's `sdbw` N+1 — which is the convention AGENTS.md and `anchor_gate.py`
 records is run against. **A windowed capture is one frame out from a headless
 one**, and the tools that pair the two take the union of the candidate windows
 precisely because of this.
+
+---
+
+## 37. Audio: the "raw, unfiltered, higher pitched" output was boxcar decimation
+
+The complaint was timbre, not tuning. The engine's pitch was already exact —
+channel clocks and the nonlinear mixer are shared with every other path, and
+the new mode changes neither. What was wrong was **how the 1.789 MHz mixer
+waveform was reduced to 48 kHz**.
+
+### What the legacy path does
+
+`apu_audio_enable()` computes `cycles_per_sample = cpu_rate / sample_rate`
+(37.285… at 48 kHz). Every CPU cycle `audio_cycle()` adds the mixer level to
+`audio.acc`, increments `audio.count`, and when the phase crosses the sample
+period it emits one sample, `acc / count`, and resets both. That is a **boxcar
+average followed by decimation**: 37 or 38 mixer values averaged, one kept.
+
+A boxcar is a low-pass with a sinc response and its first null at
+`cpu_rate / 37 ≈ 48.1 kHz`, but it is a *gentle* one — about −3.9 dB at 24 kHz
+and −6.4 dB at 30 kHz. It does not band-limit before the rate reduction.
+Everything the mixer produces between 24 kHz and 96 kHz folds back into the
+audible band at full amplitude minus that shallow rolloff, then the console's
+first-order 14 kHz low-pass takes a few more dB off. That folded energy is the
+grit and the edge: harmonics that should have stayed above hearing arrive as
+inharmonic lower tones.
+
+### The measurement that names it
+
+The engine's test can inject a level directly, so the synthesizer can be fed a
+sine at any frequency and the output fitted at that frequency:
+
+| mixer sine | legacy output | band-limited output |
+|---|---|---|
+| 1 kHz (in band) | 0.8782 | 0.8797 (within **0.2%**) |
+| 30 kHz (folds to 18 kHz) | **0.230854** | **0.000000** |
+| 47 kHz (folds to 1 kHz) | **0.018775** | **0.000000** |
+
+Those gains include the console output stage and are relative to a 0.5 input.
+So **23% of a 30 kHz component survived as an 18 kHz alias**, and 1.9% of a
+47 kHz component as a 1 kHz alias. The band-limited path puts both below the
+test's 1e-6 resolution. That is the audible difference; there is no pitch
+shift to look for.
+
+### What other emulators do, and what this is called
+
+The technique is **band-limited step synthesis** — also called a **blip
+buffer**, after Blargg's widely used implementation, or band-limited
+resampling. Instead of averaging the waveform, each change in the mixer level
+is treated as a step and spread over a windowed-sinc kernel centred on the
+exact sub-sample instant of the change. The sum of all those steps is the
+band-limited waveform, sampled at the output rate. It is the same idea as a
+polyphase anti-aliasing resampler, specialised to a piecewise-constant input.
+
+**This implementation is clean-room.** It uses no `blip_buf` or Blargg source.
+The kernel is the ideal Nyquist low-pass (a sinc) truncated by a standard
+four-term Blackman-Harris window; the window coefficients and the sampling
+theorem are public DSP facts, and the code was written for this project. Patch
+003 states the provenance.
+
+### The implementation
+
+- **API**: `CycAudioSynthesis` in `cyc_core.h`, selected with
+  `cyc_set_audio_synthesis()` before `cyc_audio_enable()`, reported by
+  `cyc_audio_synthesis()`. `CYC_AUDIO_SYNTH_LEGACY` is value zero and remains
+  the default for every game; `tric_core.cpp` carries the no-audio stubs. The
+  request is copied into `audio.synthesis` at enable time, so a setter called
+  mid-stream does not tear the running state.
+- **Kernel**: `AUDIO_BAND_HALF` 32, so `AUDIO_BAND_TAPS` 65; 256 tabulated
+  phases plus linear interpolation; `AUDIO_BAND_RING` 256 deltas. Every phase
+  row is normalised to unit DC independently, so a phase change cannot
+  accumulate a DC error. The window is evaluated only once, at first enable.
+- **Placement**: `audio_band_cycle()` computes the exact output position
+  `cycles / cycles_per_sample`, adds `change * kernel` into the delta ring at
+  `floor(position) - HALF`, and emits sample `n` only once
+  `n + HALF <= position`. That is a fixed **32-output-sample lookahead**
+  (0.667 ms at 48 kHz): the array's first sample is still output time 0, but it
+  is produced 32 samples later, and a finite run ends **31 samples shorter**
+  than the legacy stream over the same frame count. The host's audio queue
+  absorbs the latency; no guest timing changes.
+- **Shared stage**: the post-mixer level goes through the same
+  `audio_emit()` and the same 90/440 Hz high-pass and 14 kHz low-pass (or the
+  Famicom 37 Hz stage). The synthesizer replaces only the rate reduction.
+
+### The game-side A/B
+
+1800 frames of `tas/vectors/sdb_throw.input`, `--ram-init zeros`, 48 kHz mono:
+
+| | legacy | band-limited |
+|---|---|---|
+| samples | 1,437,568 | 1,437,537 |
+| RMS | 969.2 | 978.6 |
+| peak | 7,045 | 7,080 |
+| 0–5 kHz power share | 0.85442 | 0.82110 |
+| 5–14 kHz | 0.13394 | 0.15410 |
+| 14–20 kHz | 0.00978 | 0.02012 |
+| 20–24 kHz | 0.00186 | 0.00468 |
+| centroid | 2596 Hz | 2992 Hz |
+
+Best correlation **lag 0**, `0.997821`. The two `--hash-out` files are
+identical, so the guest state is untouched. Explicit legacy reproduces the
+pre-change WAV **byte for byte** (SHA-256
+`876a00836e90046f326a34c4303eb186ffb687b487b204573c129309992acbb3`), which is
+the no-regression proof for other games.
+
+**The band-limited file has more high-frequency energy, and that is the
+point.** The boxcar was attenuating those frequencies; the new path
+reconstructs them instead of folding them. A listener who expected "clean" to
+mean "darker" may still find it bright — the NES output stage is only a
+first-order 14 kHz low-pass, so 20 kHz content is genuinely there. If that is
+unwanted, the correct next step is an **optional reconstruction low-pass after
+the synthesizer**, with its own setting and gate. It is not a reason to return
+to the box average, which aliases.
+
+Cost over the same 1800 frames including WAV encoding: **14.54 s** legacy,
+**14.73 s** band-limited (+1.3%). The kernel is evaluated only when the mixer
+level changes, and 65 multiply-adds per change is cheap next to the PPU.
+
+### Gates and tools
+
+- **`cyc_console_audio_test`** — 183 checks. It now covers the in-band gain,
+  both alias cases, the default mode, and machine state across all four
+  {NES, Famicom} × {legacy, band-limited} combinations. Build and run:
+  `tools/audio/README.md`.
+- **`tools/audio/wav_compare.py`** — the game-side capture comparison: mono
+  16-bit at one rate, sample-count delta within the lookahead, best correlation
+  at lag 0, optional `--exact`. It exits **2** when it measured nothing;
+  never read that as a pass.
+- **`SDB_AUDIO_SYNTH=legacy`** (or `boxcar`) — same-binary A/B for the window
+  and headless. Super Dodge Ball selects the band-limited mode at power-on;
+  the engine default does not move.
+
+### What this section does not claim
+
+There is **no emulator audio oracle here**. The claim is against the sampling
+theorem and the engine's own injected-tone test, not against another
+emulator's output chain. A hardware capture or a documented reference chain
+would be a separate exercise, and neither is a dependency of the feature. The
+new mode is also **SDB-selected**: another game gets legacy unless it calls the
+setter.

@@ -2998,6 +2998,15 @@ static void sdb_power_on(void *ctx)
 {
     (void)ctx;
     cyc_render_capture_background(true);
+    /* Band-limit the post-mixer waveform before the console's output stage.
+     * The engine defaults to its legacy box average for every other game;
+     * SDB_AUDIO_SYNTH=legacy keeps a same-binary A/B path for audio gates. */
+    const char *audio_synthesis = getenv("SDB_AUDIO_SYNTH");
+    cyc_set_audio_synthesis(audio_synthesis &&
+                            (!strcmp(audio_synthesis, "legacy") ||
+                             !strcmp(audio_synthesis, "boxcar"))
+                                ? CYC_AUDIO_SYNTH_LEGACY
+                                : CYC_AUDIO_SYNTH_BAND_LIMITED);
     /* Re-apply the requested CPU-budget enhancement: cyc_power_on() cleared
      * hw_extra_timing after the mod activated. 0 is the stock default, so with
      * the feature off this changes nothing. It is also where a value the launcher

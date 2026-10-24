@@ -13,7 +13,8 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Playable** | title, menus, team select, and full matches end to end — throws land, damage numbers show, HUD and menus render |
 | **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 |
 | **Mods** | 3, all **off by default** — flicker removal, widescreen with margin sprites, PPU overclocking |
-| **Engine patches** | 0 — the three this port carried are upstream now (PRs #66, #67, #69) |
+| **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
+| **Engine patches** | 3 — two opt-in diorama profile flags and the opt-in band-limited audio synthesizer. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
 | **Open bugs** | 2, both in the flicker mod's presentation layer |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley — framework questions belong upstream, game-specific issues belong [here](https://github.com/saftle/Super-Dodge-Ball-Recomp/issues). **This port is in active development; expect rough edges.**
@@ -567,7 +568,8 @@ Super Dodge Ball Recomp/
 ├── build-release/                 # the release build (gitignored)
 ├── release/                       # the staged archives (gitignored)
 ├── patches/                       # the mechanism for an engine change awaiting
-│                                  #   upstream (no active patches right now)
+│                                  #   upstream (three active: 001/002 profile
+│                                  #   flags, 003 band-limited audio)
 ├── docs/                          # research.md, plan.md, assets/
 ├── VERSION                        # the release version
 ├── setup.sh · build_and_run.sh · CMakeLists.txt
@@ -1043,8 +1045,10 @@ camera anchor (§28).
 including the two open bugs and exactly what the next measurement should be.
 
 **[patches/README.md](patches/README.md)** — the mechanism for an engine change that
-still needs upstreaming, and the record of the three that landed upstream
-(PRs #66, #67, #69) with what upstream changed while taking them.
+still needs upstreaming, the record of the three that landed upstream
+(PRs #66, #67, #69) with what upstream changed while taking them, and the three
+active patches this project now carries (two opt-in diorama profile fields and
+the opt-in band-limited audio synthesizer).
 
 ## References
 
