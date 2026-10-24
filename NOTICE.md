@@ -120,6 +120,55 @@ compared against the technical notes' own worked examples (`GOSSIP` →
 `$D1DD`/`$14`, `ZEXPYGLA` → `$94A7`/`$02`/`$03`), and against the raw `AAAA:VV`
 spelling for the same address, over a full run.
 
+**CRT/composite presentation filter** (`src/sdb_crt_filter.c`,
+`src/sdb_crt_filter.h`, `mods/packages/super-dodge-ball.crt/`)
+
+- Copyright 2026 the RCRness authors (NJH-1001), from their fork of NESRecomp
+  — <https://github.com/NJH-1001/RCRness>, file `runner/src/crt_filter.c` at
+  their pinned `nesrecomp` commit `a546dfe`
+- Licensed under the PolyForm Noncommercial License 1.0.0 — **the same terms as
+  the rest of this project**, see [LICENSE.md](LICENSE.md). No relicensing, no
+  separate terms, and no new obligation
+- **Vendored, and the file says so in its own header**: it is third-party code,
+  carried here with its provenance in the source. It was taken from a *fork* of
+  NESRecomp rather than from NESRecomp itself, because upstream NESRecomp
+  carries no CRT filter at all and the fork's copy lives in the legacy
+  function-level runner, which this project retired
+- **One modification, declared in the file's own header**: the replication
+  scale is a parameter instead of a hard-wired 3x, so the phosphor mask can
+  also be drawn at 1:1 over a picture the pixel-art scaler has already scaled.
+  Every other part — the composite bleed, the halation, the midtone lift, the
+  JVC slot mask, the beam reconstruction and the Gaussian — is upstream's,
+  unchanged
+- The filter's model is credited to MiSTer's JVC display preset, which the
+  RCRness authors describe as the reference for the mask geometry. MiSTer's
+  own cores are GPL and **none of MiSTer's code is vendored, linked or
+  redistributed here**: what is carried is a filter's implementation, not
+  MiSTer's
+
+**EPX pixel-art scaler** (`src/sdb_epx.c`, `src/sdb_epx.h`,
+`mods/packages/super-dodge-ball.epx/`)
+
+- The algorithm is EPX ("Eric's Pixel Expansion", Eric Johnston, LucasArts,
+  circa 1992), in the rule-table form published as *EPX / Scale2x /
+  AdvMAME2x* and *Scale3x / AdvMAME3x* in Wikipedia's "Pixel-art scaling
+  algorithms" article, with 4x as EPX applied twice, which that article
+  states outright. AdvMAME2x / Scale2x are Andrea Mazzoleni's, and Scale3x /
+  AdvMAME3x are the MAME team's
+- **This implementation is ours.** The rules are written out in the source
+  file, in the form the article publishes them
+- **No GPL source is in the tree, and that is deliberate.** The obvious
+  references are all copyleft: the SourceForge xBRZ project and
+  `atheros/xbrzscale` are GPL-3.0, libretro's and RetroArch's xBRZ is GPL-2,
+  and Aseprite — the reference home of EPX — is GPL. This project is
+  PolyForm Noncommercial, which cannot be combined with GPL. This scaler was
+  asked for as xBRZ first; every xBRZ implementation in existence is GPL, so
+  the family was replaced by the closest cleanly-licensed equivalent and
+  renamed after what it actually is. An algorithm is not copyrightable and a
+  published rule table is a specification, so implementing the rules is
+  independent work — the same reasoning the Game Genie decoder above rests on
+- The scaler never invents a colour: every output pixel is one of the source's
+
 ## Game content and rights holders
 
 This repository contains no Super Dodge Ball ROM and no assets extracted from

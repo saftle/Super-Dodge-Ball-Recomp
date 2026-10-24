@@ -1,0 +1,54 @@
+# Preloaded mod package for Super Dodge Ball. Single-line values only: the
+# manifest parser is line-based (key = value, [[section]]), with # comments.
+#
+# One feature, default-disabled:
+#   crt  present the picture through a CRT/composite filter: a JVC-style
+#         phosphor mask over the picture, mild composite bleed (red and blue
+#         bleed sideways, green stays sharper), warm halation from bright
+#         neighbours, soft rounded pixel envelopes and a light bloom.
+#
+# The filter is the one RCRness uses, ported from NJH-1001's fork of
+# nesrecomp (see NOTICE.md for the provenance and the licence, which is the
+# same PolyForm Noncommercial licence this project uses). Upstream nesrecomp
+# has no CRT filter at all, and the fork's copy lives in the legacy
+# function-level runner, which this project retired -- so it is vendored here
+# and driven from src/sdb_display.c.
+#
+# IT CHANGES THE SIZE OF THE PICTURE: the filter draws the mask at three times
+# the picture's size, so the window grows with it. Set the window's scale to 1
+# (the filter IS the scale) or the window comes out three times too big.
+#
+# This package is DATA ONLY -- a declaration of a feature whose implementation
+# is src/sdb_display.c plus the vendored src/sdb_crt_filter.c, compiled into
+# nes_game and registered by the stable id below. A .nesmod archive cannot
+# carry native code (see the framework's docs/MOD_PACKAGES.md), so the licence
+# here necessarily matches the licence of the code that does the work; it is
+# not separately licensed.
+format_version = 1
+id = "super-dodge-ball.crt"
+version = "1.0.0"
+name = "CRT / Composite"
+author = "Super Dodge Ball Recomp"
+description = "Presents the picture through a CRT/composite filter: a JVC-style phosphor mask, composite bleed, halation and a light bloom. Presentation only; the game itself never changes."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+save_compatibility = "shared"
+
+# Lowercase CRC-32 of the cartridge payload after the iNES header.
+[[target]]
+game_id = "super-dodge-ball"
+rom_crc32 = "689971f9"
+
+[[feature]]
+id = "crt"
+name = "CRT / Composite"
+description = "Draw the picture through a CRT/composite filter. The game itself never changes."
+group = "Display"
+default_enabled = false
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It arms the filter; the reset callback stands it down and the picture
+# reverts to whatever the stack beneath it produced.
+[[plugin]]
+feature = "crt"
+id = "super-dodge-ball.crt"

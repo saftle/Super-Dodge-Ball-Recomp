@@ -5646,3 +5646,86 @@ emulator's output chain. A hardware capture or a documented reference chain
 would be a separate exercise, and neither is a dependency of the feature. The
 new mode is also **SDB-selected**: another game gets legacy unless it calls the
 setter.
+
+## 38. Picture filters: a CRT/composite filter and a pixel-art scaler (2026-10-24)
+
+Two presentation-only filters, each its own mod package, applied as the last
+stage of the present chain (`src/sdb_display.c`, after the diorama). Both
+change the picture's SIZE, so the window's own scale must be 1 (the filter IS
+the scale); both are off by default; both leave the guest untouched
+(byte-identical `--frame-log` with either on, at an unchanged cycle count).
+
+### 38.1 The CRT/composite filter (`super-dodge-ball.crt`)
+
+The filter is RCRness's, ported from NJH-1001's fork of nesrecomp
+(`runner/src/crt_filter.c` at `a546dfe`): a JVC-style phosphor mask over the
+picture, mild horizontal composite bleed (red and blue bleed sideways, green
+stays sharper), warm halation from bright neighbours, soft rounded pixel
+envelopes, and a light Gaussian bloom. Upstream nesrecomp has no CRT filter at
+all, and the fork's copy lives in the legacy function-level runner, which this
+project retired — so it is vendored into `src/sdb_crt_filter.c` with one
+declared modification: the replication scale is a parameter instead of a
+hard-wired 3x.
+
+The modification is for composition, not for the look. Upstream's filter is an
+upscaler *and* a mask in one pass: it resamples the picture to a presentation
+width and draws the JVC slot mask at 3x that. The pixel-art scaler (38.2) also
+scales, so running both in series would multiply to 9x. Making the scale a
+parameter lets the mask be drawn at 1:1 over a picture the scaler already
+scaled; the mask geometry is then the same as upstream's either way (the JVC
+cell is six output pixels wide, which is two picture pixels at 3x and two
+picture pixels at 1x of a 3x picture). The beam reconstruction, which rounds
+the pixel edges, is left to whichever filter is doing the scaling.
+
+The filter's model is credited to MiSTer's JVC display preset, which the
+RCRness authors describe as the reference for the mask geometry. MiSTer's own
+cores are GPL and **none** of MiSTer's code is vendored, linked or
+redistributed here: what is carried is a filter's implementation, not
+MiSTer's.
+
+Cost: 10.3 ms/frame at the stock picture (768x720 out), 34 ms on a 32:9 canvas
+(2562x720 out). The dev tree builds at -O0 and the filter is 6x slower there;
+the shipped build compiles the filter at -O2 (a per-file setting in
+`CMakeLists.txt`) so the dev tree matches the release build's order of
+magnitude. The window under Xvfb, 300 frames, no screenshots: 55.4 fps plain,
+28.6 with the filter.
+
+### 38.2 The pixel-art scaler (`super-dodge-ball.epx`)
+
+The scaler is EPX ("Eric's Pixel Expansion", Eric Johnston, LucasArts, circa
+1992), in the rule-table form published as *EPX / Scale2x / AdvMAME2x* and
+*Scale3x / AdvMAME3x* in Wikipedia's "Pixel-art scaling algorithms" article,
+with 4x as EPX applied twice, which that article states outright. AdvMAME2x /
+Scale2x are Andrea Mazzoleni's; Scale3x / AdvMAME3x are the MAME team's. The
+rules are written out in `src/sdb_epx.c` and never invent a colour: every
+output pixel is one of the source's.
+
+It was asked for as **xBRZ** first, and every xBRZ implementation in
+existence is GPL (the SourceForge xBRZ project and `atheros/xbrzscale` are
+GPL-3.0, libretro's is GPL-2), while this project is PolyForm Noncommercial,
+which the two cannot be combined under. Aseprite, the reference home of EPX,
+is GPL too. So the rules are implemented here from the published tables, the
+way `src/sdb_cheats.c` implements the Game Genie scheme instead of copying
+libretro's: an algorithm is not copyrightable and a published rule table is a
+specification, so implementing the rules is independent work. The package is
+renamed after what it actually is.
+
+Cost: 0.4 ms/frame at 3x (1.2 ms at 32:9). The window under Xvfb, 300 frames,
+no screenshots: 55.4 fps plain, 39.5 with the scaler.
+
+### 38.3 Composition and the window-scale trap
+
+The two features are independent and **compose**: the scaler scales the picture
+and the CRT filter masks the result at 1:1, so the picture's size is the
+scaler's factor alone (3x by default). They are not exclusive. The
+combination costs 15 ms/frame at the stock picture — more than the CRT
+filter alone (10.3 ms), because the mask is then drawn per output pixel
+instead of per three-pixel block.
+
+Both change the picture's SIZE, so the window's own scale must be 1 to match:
+the window follows the picture (`cyc_sdl.c: apply_settings` sizes the window
+from the texture) and is then multiplied by the window's own scale. Leaving
+the window at scale 3 with a filter on makes the window 2304x2160 (5 million
+pixels) and the game runs at a third of its frame rate. The game cannot read
+the window's scale, so `sdb_display_enable_crt()` and
+`sdb_display_enable_scaler()` print the warning once when the feature turns on.

@@ -67,6 +67,7 @@
 #include "mod_runtime.h"
 #include "sdb_cheats.h"
 #include "sdb_diorama.h"
+#include "sdb_display.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -3036,6 +3037,7 @@ static void sdb_power_on(void *ctx)
     s_trace = t && t[0] == '1';
     sdb_cheats_set_trace(s_trace);
     sdb_diorama_set_trace(s_trace);
+    sdb_display_set_trace(s_trace);
     {
         const char *p = getenv("SDB_TRACE_PARTS");
         s_trace_parts = p && p[0] == '1';
@@ -3247,6 +3249,9 @@ static const CycHostOption SDB_OPTIONS[] = {
     { "--camera", true, "follow = the view pans with the game; locked = the whole court is shown at once" },
     { "--overscan", false, "drop the blank scanlines a CRT hid at the top and bottom" },
     { "--diorama", true, "present the picture as a tilted-floor diorama scene (0/1; default follows the launcher)" },
+    { "--crt", true, "present the picture through a CRT/composite filter (0/1; default follows the launcher)" },
+    { "--epx", true, "scale the picture with the EPX pixel-art scaler (0/1; default follows the launcher)" },
+    { "--epx-scale", true, "the EPX scaler's factor: 2, 3 or 4 (default 3)" },
     { "--margin-sprites", true, "background-only widescreen margins: do NOT draw the players the game culled off-screen (default is to draw them)" },
     { "--record-input", true, "record the live controller to an --input vector as you play, for replaying headless afterwards" },
     { "--cheat", true, "arm a libretro cheat code now, e.g. --cheat 058B:FF; repeat, or join several with ';'" },
@@ -5101,6 +5106,13 @@ static bool sdb_option(void *ctx, const char *name, const char *value)
         if (rc >= 0) return rc != 0;
     }
     {
+        /* The picture filters are a separate translation unit; -1 means "not
+         * ours". They run last, after the mods activate, so a command-line
+         * value beats the launcher's saved selection. */
+        int rc = sdb_display_option(name, value);
+        if (rc >= 0) return rc != 0;
+    }
+    {
         /* Cheats are a separate translation unit; -1 means "not ours". Order
          * matters: an option given on the command line has to beat the launcher's
          * saved selection, and this runs after the mods activate. */
@@ -5112,12 +5124,15 @@ static bool sdb_option(void *ctx, const char *name, const char *value)
 
 /* The window's actual present call: the game's stack first (widescreen's
  * canvas, the flicker mod's sprite layer), then the diorama view when the
- * feature is on. The diorama receives whatever the layer beneath it composed
- * and returns it unchanged whenever it declines -- docs/diorama.md. */
+ * feature is on, then the picture filters (the CRT/composite filter and the
+ * pixel-art scaler) when their features are on. Each stage receives whatever
+ * the layer beneath it composed and returns it unchanged whenever it declines
+ * -- docs/diorama.md, src/sdb_display.c. */
 static const uint32_t *sdb_present(void *ctx, int *width, int *height)
 {
     const uint32_t *p = sdb_present_base(ctx, width, height);
-    return sdb_diorama_present(p, width, height);
+    p = sdb_diorama_present(p, width, height);
+    return sdb_display_present(p, width, height);
 }
 
 /* The real definition, here rather than at the forward declaration so
@@ -5142,6 +5157,7 @@ __attribute__((destructor)) static void sdb_report_at_exit(void)
 {
     sdb_ws_report();
     sdb_cheats_report();
+    sdb_display_report();
     sdb_rec_close();
 }
 
@@ -5174,10 +5190,14 @@ static void register_sdb_mods(void)
         !nes_mod_register_activation_plugin("super-dodge-ball.ppu-overclock", sdb_oc_enable) ||
         !nes_mod_register_activation_plugin("super-dodge-ball.widescreen", sdb_ws_enable) ||
         !nes_mod_register_activation_plugin("super-dodge-ball.diorama", sdb_diorama_enable) ||
+        !nes_mod_register_activation_plugin("super-dodge-ball.crt", sdb_display_enable_crt) ||
+        !nes_mod_register_activation_plugin("super-dodge-ball.epx", sdb_display_enable_scaler) ||
         !nes_mod_register_reset_callback(sdb_disable) ||
         !nes_mod_register_reset_callback(sdb_oc_disable) ||
         !nes_mod_register_reset_callback(sdb_ws_disable) ||
-        !nes_mod_register_reset_callback(sdb_diorama_disable))
+        !nes_mod_register_reset_callback(sdb_diorama_disable) ||
+        !nes_mod_register_reset_callback(sdb_display_disable_crt) ||
+        !nes_mod_register_reset_callback(sdb_display_disable_scaler))
         fprintf(stderr, "sdb: mod registration failed\n");
     for (unsigned i = 0; i < sizeof sites / sizeof sites[0]; i++)
         if (!nes_mod_register_function_entry_plugin(SDB_HOOK_IDS[i], sites[i].addr, sites[i].fn))

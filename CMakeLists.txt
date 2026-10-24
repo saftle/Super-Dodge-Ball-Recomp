@@ -15,9 +15,22 @@
 #                                consumes the whole present chain's output,
 #                                docs/diorama.md) plus the engine's voxel
 #                                renderer it drives
+#         src/sdb_display.c      the picture filters: the CRT/composite
+#                                presentation and the EPX pixel-art scaler
+#         src/sdb_crt_filter.c   the CRT filter itself (VENDORED, NOTICE.md)
+#         src/sdb_epx.c          the EPX scaler itself (ours, from the
+#                                published rule tables)
 #   - a post-build copy of mods/ beside the executable (preloaded packages)
 #   - ... and of cheats/, for the same reason RetroArch keeps a cheats/ dir
 cmake_minimum_required(VERSION 3.20)
+# The dev tree used to configure with no build type (everything at -O0), which
+# made overclocked runs crawl: the overclock doubles console cycles per frame
+# and -O0 is ~2.2x slower than -O3 on the same engine. Default to an
+# optimized build so `build_and_run.sh` is playable with overclock on, while
+# keeping a Debug build one flag away: -DCMAKE_BUILD_TYPE=Debug (-O0 -g).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 project(NESRecompCycleGame C CXX)
 
 set(NESRECOMP_ROM "" CACHE FILEPATH "Existing game ROM (required)")
@@ -94,6 +107,9 @@ nesrecomp_add_cycle_game(nes_game
     HOST_EXTRAS "${CMAKE_CURRENT_LIST_DIR}/src/sdb_host_extras.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_cheats.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_diorama.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_display.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_crt_filter.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_epx.c"
     ${options})
 
 # The diorama view (src/sdb_diorama.c) rides the engine's presentation-only
@@ -113,6 +129,20 @@ set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_renderer.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_screen_profile.c"
     PROPERTIES COMPILE_DEFINITIONS "NESRECOMP_CYCLE_PRESENTATION")
+
+# The two picture filters are hot: the CRT filter runs over nine output
+# pixels for every picture pixel, and the scaler over nine for every pixel
+# too, on every presented frame. The dev tree configures no CMAKE_BUILD_TYPE,
+# so everything else here builds at -O0 (the shipped build is Release, -O3),
+# and at -O0 the filters cost 60 ms and 17 ms a frame -- more than the frame
+# budget, on the stock picture alone. Optimizing these two files alone costs
+# nothing and keeps the vendored source byte-identical to what it says it is.
+if(NOT MSVC)
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_crt_filter.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_epx.c"
+        PROPERTIES COMPILE_OPTIONS "-O2")
+endif()
 target_include_directories(nes_game PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/include")
 

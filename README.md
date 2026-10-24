@@ -281,6 +281,61 @@ The engine changes it needs (two additive profile fields, both strict no-ops
 for any other game) are in `patches/001` and `patches/002`; details in
 `docs/diorama.md`.
 
+### CRT / Composite
+
+*Mods screen → Display*
+
+The picture through a **CRT/composite filter**: a JVC-style phosphor mask over
+it, mild composite bleed (red and blue bleed sideways, green stays sharper),
+warm halation from bright neighbours, soft rounded pixel envelopes and a
+light bloom. Presentation only — the guest is untouched (byte-identical
+`--frame-log` with it on vs off).
+
+The filter is the one **RCRness** uses, ported from NJH-1001's fork of
+nesrecomp; that fork is PolyForm Noncommercial, the same licence this project
+uses, and the provenance is in [NOTICE.md](NOTICE.md). Upstream nesrecomp has
+no CRT filter, and the fork's copy lives in the legacy runner this project
+retired, so it is vendored here and driven from `src/sdb_display.c`.
+
+**It makes the picture three times bigger**, so the window grows with it: set
+the window's scale to **1** (the filter *is* the scale) or the window comes
+out three times too big.
+
+**It is not free.** The filter's own cost, measured on this machine: **10.3 ms
+a frame** at the stock 256×240 (768×720 out), **34 ms** on a 32:9 canvas
+(2562×720 out). The window under Xvfb, 300 frames, no screenshots: 55.4 fps
+with nothing on, **28.6 fps** with the filter.
+
+### EPX Upscale
+
+*Mods screen → Display*
+
+The picture scaled with **EPX**, the pixel-art scaler: the pixels get bigger
+and their edges are rounded off, so a diagonal line stops being a staircase of
+squares. It **never invents a colour** — every output pixel is one of the
+source's. Presentation only — the guest is untouched.
+
+It was asked for as **xBRZ** first. Every xBRZ implementation in existence is
+GPL (the SourceForge xBRZ project and `atheros/xbrzscale` are GPL-3.0,
+libretro's is GPL-2), and this project is PolyForm Noncommercial, which the
+two cannot be combined under. EPX is the closest cleanly-licensed equivalent,
+and it is implemented here **from the published rule tables** rather than
+vendored, the way the Game Genie decoder is implemented from the published
+scheme — Aseprite, the reference home of EPX, is GPL too. Details in
+[NOTICE.md](NOTICE.md).
+
+The scale factor is a choice — **2×, 3× or 4×** — and it makes the picture
+that many times bigger, so the window's scale should be **1** to match.
+
+**It is cheap**: 0.4 ms a frame of CPU at 3× (1.2 ms on a 32:9 canvas). The
+window itself pays for the bigger picture, not the scaler.
+
+The two compose: the scaler scales the picture and the CRT filter draws the
+mask over the result, and the picture's size is then the scaler's factor
+alone (3× by default). That combination costs 15 ms a frame at the stock
+picture — more than the CRT filter alone (10.3 ms), because the mask is then
+drawn per output pixel instead of per three-pixel block.
+
 ### PPU overclocking
 
 *Mods screen → Emulation*
@@ -536,7 +591,9 @@ Super Dodge Ball Recomp/
 ├── mods/packages/                 # manifest-only packages, one per mod
 │   ├── super-dodge-ball.character-flicker/1.0.0/manifest.toml
 │   ├── super-dodge-ball.ppu-overclock/1.0.0/manifest.toml
-│   └── super-dodge-ball.widescreen/1.0.0/manifest.toml
+│   ├── super-dodge-ball.widescreen/1.0.0/manifest.toml
+│   ├── super-dodge-ball.crt/1.0.0/manifest.toml
+│   └── super-dodge-ball.epx/1.0.0/manifest.toml
 ├── external/
 │   ├── nesrecomp/                 # engine (pinned submodule, pristine)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
@@ -637,6 +694,7 @@ Full reasoning in [`cheats/README.md`](cheats/README.md) and
 | `--ram-init zeros` | **pass this on every comparison run.** Pattern RAM otherwise, and two runs are not comparable |
 | `--mods-root build-cycle/mods` | the mod catalog. Without it a headless run is stock and stays that way — which is the intended way to A/B a mod |
 | `--remove-character-flicker` `--ppu-overclock N` `--widescreen MODE` `--margin-sprites 0` | the features, from the command line |
+| `--crt 1` `--epx 1` `--epx-scale 3` | the picture filters (CRT/composite, EPX upscale), from the command line |
 | `--present-out PATH --present-every N` | writes what the **window** would show |
 | `--shot-every N --screenshot PATH` | the machine's native frame |
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) |
