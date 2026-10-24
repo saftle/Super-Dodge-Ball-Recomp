@@ -47,7 +47,9 @@ head -c 2 "${appdir}/AppRun" | grep -q '#!' || {
 
 # The release's own mod manifests, and nothing else.
 required_mods='packages/super-dodge-ball.character-flicker/1.0.0/manifest.toml
+packages/super-dodge-ball.crt/1.0.0/manifest.toml
 packages/super-dodge-ball.diorama/1.0.0/manifest.toml
+packages/super-dodge-ball.epx/1.0.0/manifest.toml
 packages/super-dodge-ball.ppu-overclock/1.0.0/manifest.toml
 packages/super-dodge-ball.widescreen/1.0.0/manifest.toml'
 actual_mods=$(cd "${appdir}/usr/bin/mods" && find . -type f -printf '%P\n' | sort)
