@@ -3,16 +3,23 @@
 #
 # One feature, default-disabled:
 #   upscaler  scale the picture with a pixel-art algorithm: the pixels get
-#             bigger and their edges are either rounded off (EPX) or
+#             bigger and their edges are either rounded off (EPX, MMPX) or
 #             interpolated along the edge they belong to (xBR). The `kind`
 #             option picks the algorithm -- xBR level 2 by default -- and
-#             `scale` picks the factor; EPX is implemented at 3x only, xBR
-#             honours 2x, 3x and 4x.
+#             `scale` picks the factor; EPX is implemented at 3x only and
+#             MMPX is a 2x filter by definition, so only xBR honours 2x, 3x
+#             and 4x.
 #
-# The three algorithms differ in kind, not just in quality:
+# The four algorithms differ in kind, not just in quality:
 #   EPX      every output pixel is one of the source's. Implemented in
 #            src/sdb_epx.c from the published Scale3x/AdvMAME3x rule table,
 #            not vendored: the reference home (Aseprite) is GPL.
+#   MMPX     every output pixel is one of the source's too, but the rules
+#            read a wider neighbourhood and are luma-aware, so it follows a
+#            line drawn in a colour close to its background where EPX would
+#            erase it. McGuire & Gagiu's, under MIT; transcribed into
+#            src/sdb_mmpx.c from their C reference. 2x only: the rule set has
+#            no factor in it.
 #   xBR      blends neighbouring colours along a detected edge, so it CAN
 #            produce shades that were not in the source -- that is what
 #            makes it smoother. Ported to CPU C in src/sdb_xbr.c from
@@ -30,18 +37,18 @@
 # measured cost of each algorithm.
 #
 # This package is DATA ONLY -- a declaration of a feature whose implementation
-# is src/sdb_display.c plus src/sdb_epx.c and src/sdb_xbr.c, compiled into
-# nes_game and registered by the stable id below. A .nesmod archive cannot
-# carry native code (see the framework's docs/MOD_PACKAGES.md), so the licence
-# here necessarily matches the licence of the code that does the work; it is
-# not separately licensed. The xBR port's own MIT notice travels in
-# src/sdb_xbr.c and NOTICE.md, as MIT requires.
+# is src/sdb_display.c plus src/sdb_epx.c, src/sdb_mmpx.c and src/sdb_xbr.c,
+# compiled into nes_game and registered by the stable id below. A .nesmod
+# archive cannot carry native code (see the framework's docs/MOD_PACKAGES.md),
+# so the licence here necessarily matches the licence of the code that does
+# the work; it is not separately licensed. The MMPX and xBR ports' own MIT
+# notices travel in their source files and NOTICE.md, as MIT requires.
 format_version = 1
 id = "super-dodge-ball.upscaler"
 version = "1.0.0"
 name = "Upscaler"
 author = "Super Dodge Ball Recomp"
-description = "Scales the picture with a pixel-art algorithm: EPX, or xBR at level 2 or 3. Presentation only; the game itself never changes."
+description = "Scales the picture with a pixel-art algorithm: EPX, MMPX, or xBR at level 2 or 3. Presentation only; the game itself never changes."
 license = "PolyForm-Noncommercial-1.0.0"
 resolver = "declarative"
 save_compatibility = "shared"
@@ -54,7 +61,7 @@ rom_crc32 = "689971f9"
 [[feature]]
 id = "upscaler"
 name = "Upscaler"
-description = "Scale the picture with EPX or xBR, 2x to 4x. The game itself never changes."
+description = "Scale the picture with EPX, MMPX or xBR, 2x to 4x. The game itself never changes."
 group = "Display"
 default_enabled = false
 
@@ -71,6 +78,10 @@ value = "epx"
 label = "EPX (3x only)"
 
 [[option.choice]]
+value = "mmpx"
+label = "MMPX (2x only)"
+
+[[option.choice]]
 value = "xbr2"
 label = "xBR level 2"
 
@@ -80,7 +91,8 @@ label = "xBR level 3"
 
 # How much bigger the picture gets. xBR is scale-agnostic and honours all
 # three; EPX is implemented at 3x only, because its 2x and 4x output looks
-# worse than 3x on this picture, and says so when the two disagree.
+# worse than 3x on this picture, and MMPX is a 2x filter by definition --
+# its rule set has no factor in it. Both say so when the two disagree.
 [[option]]
 feature = "upscaler"
 id = "scale"

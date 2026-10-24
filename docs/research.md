@@ -5686,17 +5686,17 @@ MiSTer's.
 Cost: 10.3 ms/frame at the stock picture (768x720 out), 34 ms on a 32:9 canvas
 (2562x720 out). The dev tree builds at -O0 and the filter is 6x slower there;
 the shipped build compiles the filter at -O3 (a per-file setting in
-`CMakeLists.txt`, beside the two scalers) so the dev tree matches the release
+`CMakeLists.txt`, beside the three scalers) so the dev tree matches the release
 build's order of magnitude. The window under Xvfb, 300 frames, no screenshots: 55.4 fps plain,
 28.6 with the filter.
 
 ### 38.2 The upscaler (`super-dodge-ball.upscaler`)
 
-**One feature, three algorithms, and a factor.** The package ships a single
-`upscaler` feature whose `kind` option picks the algorithm — EPX, xBR level 2,
-xBR level 3 — and whose `scale` option picks the factor. It replaced
-`super-dodge-ball.epx`, whose one feature did EPX at 2x/3x/4x. Three packages
-would have been three declarations of the same present stage, the same
+**One feature, four algorithms, and a factor.** The package ships a single
+`upscaler` feature whose `kind` option picks the algorithm — EPX, MMPX, xBR
+level 2, xBR level 3 — and whose `scale` option picks the factor. It replaced
+`super-dodge-ball.epx`, whose one feature did EPX at 2x/3x/4x. Four packages
+would have been four declarations of the same present stage, the same
 window-size warning and the same launcher row, and the algorithms differ in
 **kind** rather than in quality, which is what an option is for.
 
@@ -5724,6 +5724,60 @@ the finer scale. 3x — the window's default scale — was the only factor that
 read as an improvement on this picture. A `scale` choice that disagrees with
 EPX is reported and ignored (`display: EPX is implemented at 3x only; the 2x
 scale is ignored for it`), not silently misapplied.
+
+**MMPX** is Morgan McGuire and Mara Gagiu's *"MMPX Style-Preserving Pixel Art
+Magnification"* (JCGT 10(2), 2021), under **MIT** — the authors publish both
+the complete rule set in the paper and a reference implementation in C, which
+makes this the one algorithm here with a reference to check a port against
+rather than only a specification. `src/sdb_mmpx.c` is a **transcription** of
+that reference: the rule table is written out in the paper's ordering and the
+file's header lists the deviations.
+
+It belongs beside EPX rather than beside xBR, and that is the axis the `kind`
+option really offers: MMPX never blends, so **every output pixel is one of the
+source's** — 0 foreign colours on a match frame — where xBR shades along the
+edge it finds. What it adds over EPX is reach. Each source pixel E becomes
+four output pixels J K / L M, every one starting as E, and the rules that
+then overwrite some of them read a 3x3 core and, when they need it, a ring out
+to three pixels. They come in three families: 1:1 slope rules (a diagonal edge
+through the pixel), intersection rules (a line meeting a corner), and 2:1 slope
+rules (a two-pixel run meeting a one-pixel one). **The 2:1 family is
+luma-aware**, which is what lets MMPX follow a line drawn in a colour close to
+its background instead of erasing it — the case where a fixed rule table has
+the least to go on.
+
+**2x only, and it has no factor to raise.** The paper defines one output pixel
+per quadrant; there is no `XBR_SCALE`-style term anywhere in the rule set, so
+"4x MMPX" would be MMPX applied to an MMPX picture — a different filter, and
+the finer scale undoes the rounding, which is the same reason EPX is 3x only.
+`sdb_mmpx_scale()` therefore takes no factor argument at all, and a `scale`
+that disagrees is reported and ignored the way EPX's is
+(`display: MMPX is a 2x filter with no other factor; the scale setting (3x)
+does not apply to it (the xBR algorithms honour it).`).
+
+**Two edits, and both are departures from the reference rather than from the
+paper.** (1) Sampling past the picture **clamps at both ends**. The reference's
+`clamp` helper tests `min > max` in its upper-bound branch, which is constant
+false, so its right and bottom ring cells (`src(x+3,y)` at the last three
+columns, `src(x,y+3)` at the last two rows) read past the end of the buffer.
+Clamping both ends is the paper's border rule and what the reference intended.
+(2) The neighbourhood is fetched **per pixel** instead of being carried along
+the row as the reference does; the cells are the same cells, so the result is
+identical by construction, and MMPX is cheap enough that the reuse is not worth
+the row state. The reference's all-neighbours-equal fast path is kept: it is
+the paper's own default, and no rule can fire when E and its eight neighbours
+are one colour, because every rule is gated on an inequality with one of them.
+
+**Verified against the reference, and against the rule table.** The port and
+the authors' C produce **0 differing pixels** over the picture interior on four
+real match frames and four synthetic pictures (24,576 output pixels each,
+including one with varying alpha) — the interior because at the edges the two
+cannot agree, which is edit (1) above. On the rule table itself, **all twenty
+rules fire on real match frames** (20/20 on frames 500, 700 and 850 of the
+throw vector; 15/20 on frame 300, where the picture has less to say): a
+transcription that is byte-identical on eight pictures could still have a rule
+that only the reference's own test image exercises, so the rules were
+instrumented and counted.
 
 **xBR** is Hyllian's, under **MIT**, and is what xBRZ derives from. That is
 the whole reason it is here: the family asked for is unavailable and the
@@ -5791,25 +5845,35 @@ canvas (426x240), `-O3`:
 | | stock | 16:9 |
 | --- | --- | --- |
 | EPX 3x | 0.5 ms | 0.8 ms |
+| MMPX 2x | 1.0 ms | 1.4 ms |
 | xBR level 2, 2x / 3x / 4x | 5.2 / 6.7 / 8.9 ms | 8.6 / 11.0 / 14.7 ms |
 | xBR level 3, 2x / 3x / 4x | 7.0 / 9.2 / 12.0 ms | 10.6 / 13.9 / 18.6 ms |
 
-A frame is 16.6 ms, so EPX and level 2 at 3x fit on the stock picture and EPX
-still fits on a widescreen canvas; the larger xBR settings spend the budget
+A frame is 16.6 ms, so EPX, MMPX and level 2 at 3x fit on the stock picture and
+EPX still fits on a widescreen canvas; the larger xBR settings spend the budget
 and the pacing loop drops frames. The window under Xvfb, 300 frames, no
 screenshots: 55.4 fps plain, 39.5 with EPX on.
+
+MMPX's cost is the rule table's own: a 3x3 core, a ring out to three pixels,
+and a luma comparison in the 2:1 family, on every source pixel — about twice
+EPX's per-source-pixel work for the extra reach, and still a fifth of level 2's
+because it blends and reweights nothing. Its `-O3`/`-O2` gap was not measured
+separately; `CMakeLists.txt` sets the same per-file `-O3` on all four filters.
 
 ### 38.3 Composition and the window-scale trap
 
 The two features are independent and **compose**: the upscaler scales the
 picture and the CRT filter masks the result at 1:1, so the picture's size is
-the upscaler's factor alone — 3x for EPX, the chosen factor for xBR. They are
-not exclusive. The combination costs 15 ms/frame at the stock picture with
-EPX under the mask — more than the CRT filter alone (10.3 ms), because the
-mask is then drawn per output pixel instead of per three-pixel block — plus
-the algorithm's own cost from 38.2. With xBR the mask is drawn over a picture
-whose pixels are blends, which changes which colours it masks but not how
-many output pixels it visits.
+the upscaler's factor alone — 3x for EPX, 2x for MMPX, the chosen factor for
+xBR. They are not exclusive. The combination costs 15 ms/frame at the stock
+picture with EPX under the mask and 6.4 ms with MMPX — more than the CRT filter
+alone (10.3 ms), because the mask is then drawn per output pixel instead of per
+three-pixel block — plus the algorithm's own cost from 38.2. The mask's cost
+tracks the number of output pixels it visits, so it is EPX's 3x that makes that
+combination the expensive one, not the algorithm under it: MMPX hands it a 2x
+picture and the mask visits fewer than half the pixels. With xBR the mask is
+drawn over a picture whose pixels are blends, which changes which colours it
+masks but not how many output pixels it visits.
 
 Both change the picture's SIZE, so the window's own scale must be 1 to match:
 the window follows the picture (`cyc_sdl.c: apply_settings` sizes the window

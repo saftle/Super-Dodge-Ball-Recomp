@@ -166,11 +166,46 @@ algorithm of the `upscaler` feature in
   PolyForm Noncommercial, which cannot be combined with GPL. This scaler was
   asked for as xBRZ first; every xBRZ implementation in existence is GPL, so
   the closest cleanly-licensed equivalents were found instead — EPX for the
-  rule tables, and xBR itself (MIT, below) for the edge-directed smoothing,
-  which is what xBRZ derives from. An algorithm is not copyrightable and a
+  rule tables, MMPX (MIT, below) for style-preserving magnification, and xBR
+  itself (MIT, below) for the edge-directed smoothing, which is what xBRZ
+  derives from. An algorithm is not copyrightable and a
   published rule table is a specification, so implementing the rules is
   independent work — the same reasoning the Game Genie decoder above rests on
 - The scaler never invents a colour: every output pixel is one of the source's
+
+**MMPX pixel-art scaler** (`src/sdb_mmpx.c`, `src/sdb_mmpx.h`, the `mmpx`
+algorithm of the `upscaler` feature in
+`mods/packages/super-dodge-ball.upscaler/`)
+
+- MMPX is Morgan McGuire and Mara Gagiu's *"MMPX Style-Preserving Pixel Art
+  Magnification"*, Journal of Computer Graphics Techniques 10(2), 2021,
+  <https://casual-effects.com/research/McGuire2021PixelArt/>. **MIT licensed**
+  — the authors publish the complete rule set in the paper and a reference
+  implementation in C under MIT, and the copyright and permission notice is
+  kept verbatim in `src/sdb_mmpx.c` and travels with it as MIT requires
+- **A transcription, not a vendored copy**: the rule table is written out in
+  the source file in the paper's own ordering, and the deviations are listed
+  in its header — **2× only, with no factor argument** (the rule set defines
+  one output pixel per quadrant, so a second application is MMPX over an MMPX
+  picture, not a 4× MMPX); sampling past the picture **clamps at both ends**,
+  which is what the paper's border rule says and what the authors' reference
+  intended — that reference's `clamp` helper has an upper-bound branch that
+  tests `min > max` and is therefore constant false, so its right and bottom
+  ring cells read past the end of the buffer; and this port fetches each
+  pixel's neighbourhood rather than carrying the reference's 3×3 and ring
+  cells along the row, which is the same cells and so the same result
+- It was verified **against the authors' reference**: 0 differing pixels over
+  the picture interior on four real frames and four synthetic pictures,
+  including one with varying alpha — the interior because at the edges the two
+  cannot agree (the reference reads out of bounds there)
+- The rule table is exercised rather than merely compiled: on real match
+  frames **all twenty rules fire** (20/20 on frames 500, 700 and 850)
+- Like EPX and unlike xBR, it **never invents a colour**: every output pixel
+  is one of the source's. That is the difference between the two families, and
+  it is why both are offered — they are different looks, not different quality
+- **MIT is compatible with this project's PolyForm Noncommercial**, for the
+  same reason as xBR below: MIT permits use in a larger, differently-licensed
+  work provided the notice travels with it. No relicensing is claimed
 
 **xBR level 2 / level 3** (`src/sdb_xbr.c`, `src/sdb_xbr.h`, the `xbr2` and
 `xbr3` algorithms of the `upscaler` feature in

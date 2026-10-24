@@ -20,6 +20,8 @@
 #         src/sdb_crt_filter.c   the CRT filter itself (VENDORED, NOTICE.md)
 #         src/sdb_epx.c          the EPX scaler itself (ours, from the
 #                                published rule table)
+#         src/sdb_mmpx.c         the MMPX scaler (transcribed from McGuire and
+#                                Gagiu's MIT C reference; NOTICE.md)
 #         src/sdb_xbr.c          the xBR scaler at levels 2 and 3 (ported from
 #                                Hyllian's MIT shaders; NOTICE.md)
 #   - a post-build copy of mods/ beside the executable (preloaded packages)
@@ -112,6 +114,7 @@ nesrecomp_add_cycle_game(nes_game
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_display.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_crt_filter.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_epx.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_mmpx.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_xbr.c"
     ${options})
 
@@ -135,7 +138,7 @@ set_source_files_properties(
 
 # The picture filters are hot: the CRT filter runs over nine output pixels
 # for every picture pixel, the scalers over four to sixteen for every pixel
-# too, on every presented frame -- and xBR is the heaviest of the three
+# too, on every presented frame -- and xBR is the heaviest of the four
 # algorithms. The dev tree may build without optimization, and at -O0 the
 # filters cost tens of milliseconds a frame, more than the frame budget.
 # -O3 on these files alone is worth a third of their running time over -O2
@@ -147,6 +150,7 @@ if(NOT MSVC)
     set_source_files_properties(
         "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_crt_filter.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_epx.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_mmpx.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_xbr.c"
         PROPERTIES COMPILE_OPTIONS "-O3")
 endif()

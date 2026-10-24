@@ -1,6 +1,6 @@
 /*
  * sdb_display.c - the picture filters: CRT/composite and the pixel-art
- * upscaler (EPX, or xBR at level 2 or 3).
+ * upscaler (EPX, MMPX, or xBR at level 2 or 3).
  *
  * PRESENTATION ONLY. Nothing here touches the guest: no cycle, no RAM, no
  * PPU register. The filters run on the picture the rest of the present chain
@@ -16,10 +16,13 @@
  * top of that again. One stage, one scale, decided once.
  *
  * THE SCALER'S FACTOR. The player picks the algorithm and, for xBR, the
- * factor. xBR is written for an arbitrary factor and honours 2x, 3x and 4x;
+ * factor. xBR is written for an arbitrary factor and honours 2x, 3x and 4x.
+ * The other two are fixed by their algorithms rather than by this stage:
  * EPX is implemented at 3x only, because its 2x and 4x output looks worse
- * than 3x on this picture and those code paths were removed. A non-3x choice
- * with EPX is reported and ignored, not silently misapplied.
+ * than 3x on this picture and those code paths were removed, and MMPX is a
+ * 2x filter by definition -- its rule set has no factor in it at all. A
+ * choice neither algorithm implements is reported and ignored, not silently
+ * misapplied.
  *
  * THE ORDER, AND WHY THE CRT FILTER CAN BE SECOND. The CRT filter is not
  * only a mask: upstream it also rescales the picture to 4:3 and draws the
@@ -36,9 +39,9 @@
  * So:
  *   scaler off, CRT on   the picture is resampled and masked at 3x. This is
  *                        upstream's own look.
- *   scaler on, CRT off   the scaler rounds the picture's edges (EPX) or
- *                        interpolates along them (xBR) and the pixels are
- *                        simply bigger.
+ *   scaler on, CRT off   the scaler rounds the picture's edges (EPX, MMPX)
+ *                        or interpolates along them (xBR) and the pixels
+ *                        are simply bigger.
  *   both on              the scaler scales, the CRT filter masks the result
  *                        at 1:1.
  *
@@ -49,6 +52,7 @@
 
 #include "sdb_crt_filter.h"
 #include "sdb_epx.h"
+#include "sdb_mmpx.h"
 #include "sdb_xbr.h"
 
 #include "mod_runtime.h"
@@ -57,12 +61,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The upscaler's algorithm. EPX is fixed at 3x; xBR honours s_scaler_scale. */
+/* The upscaler's algorithm. EPX is fixed at 3x and MMPX at 2x; xBR honours
+ * s_scaler_scale. */
 enum {
     SDB_UPSCALER_EPX = 0,
     SDB_UPSCALER_XBR2,
-    SDB_UPSCALER_XBR3
+    SDB_UPSCALER_XBR3,
+    SDB_UPSCALER_MMPX
 };
+
+/* The factor an algorithm actually runs at, whatever the player chose. The
+ * two fixed algorithms are fixed by their own definitions, not by this
+ * stage: EPX's 2x and 4x output was measured worse than its 3x and removed,
+ * and MMPX has no factor in its rule set at all. */
+static int scaler_factor(int kind, int scale)
+{
+    if (kind == SDB_UPSCALER_EPX) return 3;
+    if (kind == SDB_UPSCALER_MMPX) return SDB_MMPX_FACTOR;
+    return scale;
+}
 
 /* The features' state. */
 static int s_crt;             /* the CRT/composite filter is on */
@@ -70,7 +87,7 @@ static int s_scaler;          /* the pixel-art upscaler is on */
 /* xBR level 2 unless the launcher or the command line says otherwise: it is
  * the default the package ships, and what a bare --upscaler turns on. */
 static int s_scaler_kind = SDB_UPSCALER_XBR2;
-/* xBR's factor. EPX is implemented at 3x only and ignores this. */
+/* xBR's factor. EPX is fixed at 3x and MMPX at 2x, and both ignore this. */
 static int s_scaler_scale = 3;
 static int s_trace;
 
@@ -111,6 +128,7 @@ static const char *scaler_option_name(int kind)
     switch (kind) {
     case SDB_UPSCALER_XBR2: return "xbr2";
     case SDB_UPSCALER_XBR3: return "xbr3";
+    case SDB_UPSCALER_MMPX: return "mmpx";
     default: return "epx";
     }
 }
@@ -120,6 +138,7 @@ static const char *scaler_label(int kind)
     switch (kind) {
     case SDB_UPSCALER_XBR2: return "xBR level 2";
     case SDB_UPSCALER_XBR3: return "xBR level 3";
+    case SDB_UPSCALER_MMPX: return "MMPX";
     default: return "EPX";
     }
 }
@@ -137,15 +156,17 @@ const uint32_t *sdb_display_present(const uint32_t *in, int *width, int *height)
     int pw = w;
     int ph = h;
 
-    /* 1. The upscaler: EPX at 3x, xBR at the chosen factor. */
+    /* 1. The upscaler: EPX at 3x, MMPX at 2x, xBR at the chosen factor. */
     if (s_scaler) {
-        const int f = s_scaler_kind == SDB_UPSCALER_EPX ? 3 : s_scaler_scale;
+        const int f = scaler_factor(s_scaler_kind, s_scaler_scale);
         const size_t need = (size_t)(w * f) * (size_t)(h * f);
         uint32_t *out = s_grow(&s_scale_buf, &s_scale_cap, need);
         if (!out) return in;
         int ok;
         if (s_scaler_kind == SDB_UPSCALER_EPX)
             ok = sdb_epx_scale(in, w, h, out);
+        else if (s_scaler_kind == SDB_UPSCALER_MMPX)
+            ok = sdb_mmpx_scale(in, w, h, out);
         else if (s_scaler_kind == SDB_UPSCALER_XBR3)
             ok = sdb_xbr_scale(in, w, h, out, SDB_XBR_LEVEL_3, f);
         else
@@ -198,7 +219,7 @@ const uint32_t *sdb_display_present(const uint32_t *in, int *width, int *height)
         fprintf(stderr, "disp w=%d h=%d crt=%d scaler=%s factor=%d\n",
                 *width, *height, s_crt,
                 s_scaler ? scaler_option_name(s_scaler_kind) : "off",
-                s_scaler ? (s_scaler_kind == SDB_UPSCALER_EPX ? 3 : s_scaler_scale) : 0);
+                s_scaler ? scaler_factor(s_scaler_kind, s_scaler_scale) : 0);
     return s_crt ? s_crt_buf : s_scale_buf;
 }
 
@@ -219,20 +240,29 @@ void sdb_display_disable_crt(void)
     s_crt = 0;
 }
 
-/* Turn the upscaler on with one of the three algorithms and a factor. */
+/* Turn the upscaler on with one of the four algorithms and a factor. */
 static void scaler_activate(int kind, int scale)
 {
     s_scaler_kind = kind;
     s_scaler_scale = (scale >= 2 && scale <= 4) ? scale : 3;
     s_scaler = 1;
-    /* EPX has no 2x/4x implementation: its 2x and 4x output looks worse than
-     * 3x on this picture, so those paths were removed. Say so rather than
-     * pretending the choice took effect. */
-    const int f = (kind == SDB_UPSCALER_EPX) ? 3 : s_scaler_scale;
-    if (kind == SDB_UPSCALER_EPX && s_scaler_scale != 3)
-        fprintf(stderr, "display: EPX is implemented at 3x only; the %dx scale "
-                        "is ignored for it (the xBR algorithms honour it).\n",
-                s_scaler_scale);
+    /* Two of the algorithms have no factor to choose: EPX's 2x/4x paths were
+     * removed because they look worse than its 3x on this picture, and MMPX
+     * is a 2x filter by definition. Say so rather than pretending the choice
+     * took effect. */
+    const int f = scaler_factor(kind, s_scaler_scale);
+    if (f != s_scaler_scale) {
+        if (kind == SDB_UPSCALER_MMPX)
+            fprintf(stderr, "display: MMPX is a 2x filter with no other factor; "
+                            "the scale setting (%dx) does not apply to it (the "
+                            "xBR algorithms honour it).\n",
+                    s_scaler_scale);
+        else
+            fprintf(stderr, "display: EPX is implemented at 3x only; the %dx "
+                            "scale is ignored for it (the xBR algorithms honour "
+                            "it).\n",
+                    s_scaler_scale);
+    }
     fprintf(stderr, "display: upscaler on (%s) at %dx -- the picture is %d "
                     "times bigger. The window follows the picture and is then "
                     "multiplied by the window's own scale: set the scale to 1 "
@@ -248,6 +278,7 @@ static void scaler_read_launcher(int *kind, int *scale)
     if (nes_mod_option_value("super-dodge-ball.upscaler", "upscaler", "kind",
                              buf, sizeof buf)) {
         if (strcmp(buf, "epx") == 0) *kind = SDB_UPSCALER_EPX;
+        else if (strcmp(buf, "mmpx") == 0) *kind = SDB_UPSCALER_MMPX;
         else if (strcmp(buf, "xbr2") == 0) *kind = SDB_UPSCALER_XBR2;
         else if (strcmp(buf, "xbr3") == 0) *kind = SDB_UPSCALER_XBR3;
     }
@@ -316,6 +347,7 @@ int sdb_display_option(const char *name, const char *value)
             return 1;
         }
         if (strcmp(v, "epx") == 0) scaler_activate(SDB_UPSCALER_EPX, s_scaler_scale);
+        else if (strcmp(v, "mmpx") == 0) scaler_activate(SDB_UPSCALER_MMPX, s_scaler_scale);
         else if (strcmp(v, "xbr2") == 0) scaler_activate(SDB_UPSCALER_XBR2, s_scaler_scale);
         else if (strcmp(v, "xbr3") == 0) scaler_activate(SDB_UPSCALER_XBR3, s_scaler_scale);
         else return 0; /* refused: the host exits 2 */
