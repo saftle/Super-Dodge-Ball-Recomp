@@ -9,10 +9,12 @@
  *
  * Two features, two packages, one present stage:
  *
- *   super-dodge-ball.crt   the CRT/composite filter (vendored; sdb_crt_filter.c)
- *   super-dodge-ball.epx    the pixel-art scaler (ours; sdb_epx.c)
+ *   super-dodge-ball.crt        the CRT/composite filter (vendored; sdb_crt_filter.c)
+ *   super-dodge-ball.upscaler   the pixel-art upscaler (sdb_epx.c and
+ *                               sdb_xbr.c); its `kind` option picks EPX or
+ *                               xBR at level 2 or 3, its `scale` the factor
  *
- * They compose: the scaler scales the picture, the CRT filter draws the
+ * They compose: the upscaler scales the picture, the CRT filter draws the
  * phosphor mask over it. See sdb_display.c for the order and why.
  */
 #pragma once

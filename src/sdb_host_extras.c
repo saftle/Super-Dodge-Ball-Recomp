@@ -3250,8 +3250,8 @@ static const CycHostOption SDB_OPTIONS[] = {
     { "--overscan", false, "drop the blank scanlines a CRT hid at the top and bottom" },
     { "--diorama", true, "present the picture as a tilted-floor diorama scene (0/1; default follows the launcher)" },
     { "--crt", true, "present the picture through a CRT/composite filter (0/1; default follows the launcher)" },
-    { "--epx", true, "scale the picture with the EPX pixel-art scaler (0/1; default follows the launcher)" },
-    { "--epx-scale", true, "the EPX scaler's factor: 2, 3 or 4 (default 3)" },
+    { "--upscaler", true, "scale the picture: epx, xbr2, xbr3, or off (default follows the launcher)" },
+    { "--upscaler-scale", true, "the upscaler's factor: 2, 3 or 4 (xBR honours it; EPX is 3x only)" },
     { "--margin-sprites", true, "background-only widescreen margins: do NOT draw the players the game culled off-screen (default is to draw them)" },
     { "--record-input", true, "record the live controller to an --input vector as you play, for replaying headless afterwards" },
     { "--cheat", true, "arm a libretro cheat code now, e.g. --cheat 058B:FF; repeat, or join several with ';'" },
@@ -5191,7 +5191,7 @@ static void register_sdb_mods(void)
         !nes_mod_register_activation_plugin("super-dodge-ball.widescreen", sdb_ws_enable) ||
         !nes_mod_register_activation_plugin("super-dodge-ball.diorama", sdb_diorama_enable) ||
         !nes_mod_register_activation_plugin("super-dodge-ball.crt", sdb_display_enable_crt) ||
-        !nes_mod_register_activation_plugin("super-dodge-ball.epx", sdb_display_enable_scaler) ||
+        !nes_mod_register_activation_plugin("super-dodge-ball.upscaler", sdb_display_enable_scaler) ||
         !nes_mod_register_reset_callback(sdb_disable) ||
         !nes_mod_register_reset_callback(sdb_oc_disable) ||
         !nes_mod_register_reset_callback(sdb_ws_disable) ||

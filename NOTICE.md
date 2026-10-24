@@ -146,15 +146,17 @@ spelling for the same address, over a full run.
   redistributed here**: what is carried is a filter's implementation, not
   MiSTer's
 
-**EPX pixel-art scaler** (`src/sdb_epx.c`, `src/sdb_epx.h`,
-`mods/packages/super-dodge-ball.epx/`)
+**EPX pixel-art scaler** (`src/sdb_epx.c`, `src/sdb_epx.h`, the `epx`
+algorithm of the `upscaler` feature in
+`mods/packages/super-dodge-ball.upscaler/`)
 
 - The algorithm is EPX ("Eric's Pixel Expansion", Eric Johnston, LucasArts,
   circa 1992), in the rule-table form published as *EPX / Scale2x /
   AdvMAME2x* and *Scale3x / AdvMAME3x* in Wikipedia's "Pixel-art scaling
-  algorithms" article, with 4x as EPX applied twice, which that article
-  states outright. AdvMAME2x / Scale2x are Andrea Mazzoleni's, and Scale3x /
-  AdvMAME3x are the MAME team's
+  algorithms" article. AdvMAME2x / Scale2x are Andrea Mazzoleni's, and
+  Scale3x / AdvMAME3x are the MAME team's. (That article also gives 4x as EPX
+  applied twice; this implementation is 3x only, because 2x and 4x measured
+  worse on this picture and the source says so.)
 - **This implementation is ours.** The rules are written out in the source
   file, in the form the article publishes them
 - **No GPL source is in the tree, and that is deliberate.** The obvious
@@ -163,11 +165,41 @@ spelling for the same address, over a full run.
   and Aseprite — the reference home of EPX — is GPL. This project is
   PolyForm Noncommercial, which cannot be combined with GPL. This scaler was
   asked for as xBRZ first; every xBRZ implementation in existence is GPL, so
-  the family was replaced by the closest cleanly-licensed equivalent and
-  renamed after what it actually is. An algorithm is not copyrightable and a
+  the closest cleanly-licensed equivalents were found instead — EPX for the
+  rule tables, and xBR itself (MIT, below) for the edge-directed smoothing,
+  which is what xBRZ derives from. An algorithm is not copyrightable and a
   published rule table is a specification, so implementing the rules is
   independent work — the same reasoning the Game Genie decoder above rests on
 - The scaler never invents a colour: every output pixel is one of the source's
+
+**xBR level 2 / level 3** (`src/sdb_xbr.c`, `src/sdb_xbr.h`, the `xbr2` and
+`xbr3` algorithms of the `upscaler` feature in
+`mods/packages/super-dodge-ball.upscaler/`)
+
+- Copyright (C) 2011-2016 Hyllian — the author of xBR. **MIT licensed**
+  (the licence text and notice are in the file's own header, and travel with
+  it as MIT requires)
+- Ported from Hyllian's shaders `xbr/shaders/xbr-lv2.glsl` and
+  `xbr/shaders/xbr-lv3.glsl` in
+  [libretro/glsl-shaders](https://github.com/libretro/glsl-shaders), which
+  carry the MIT terms. This is a **CPU C transcription**, not a vendored
+  copy: the GLSL is fragment-shader code and this is not. The deviations are
+  listed in `src/sdb_xbr.c`'s header — fragment-centre sub-pixel positions,
+  clamped sampling past the picture's edges, three fast paths that are
+  proven identities of the shaders' own algebra, level 3's
+  undefined-in-the-shader `pix1`/`pix2` defined as the centre pixel, the
+  shaders' own default parameters, and the factor parameterised out of the
+  `1/f` term so 2x/3x/4x are one code path
+- **MIT is compatible with this project's PolyForm Noncommercial**, which is
+  why this port exists where xBRZ does not: MIT permits the code to be used
+  in a larger, differently-licensed work provided the copyright notice and
+  permission notice travel with it, which they do (here and in every source
+  file). No relicensing is claimed
+- **This is not xBRZ.** xBRZ is the GPL descendant of xBR; the original xBR
+  is MIT and is what is carried. Nothing GPL is in the tree
+- It **can** produce colours that were not in the source — that is what
+  makes it smoother than EPX, and the reason the two are offered as
+  algorithms instead of one "quality" setting
 
 ## Game content and rights holders
 

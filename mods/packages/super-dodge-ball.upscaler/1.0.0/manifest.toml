@@ -1,0 +1,109 @@
+# Preloaded mod package for Super Dodge Ball. Single-line values only: the
+# manifest parser is line-based (key = value, [[section]]), with # comments.
+#
+# One feature, default-disabled:
+#   upscaler  scale the picture with a pixel-art algorithm: the pixels get
+#             bigger and their edges are either rounded off (EPX) or
+#             interpolated along the edge they belong to (xBR). The `kind`
+#             option picks the algorithm -- xBR level 2 by default -- and
+#             `scale` picks the factor; EPX is implemented at 3x only, xBR
+#             honours 2x, 3x and 4x.
+#
+# The three algorithms differ in kind, not just in quality:
+#   EPX      every output pixel is one of the source's. Implemented in
+#            src/sdb_epx.c from the published Scale3x/AdvMAME3x rule table,
+#            not vendored: the reference home (Aseprite) is GPL.
+#   xBR      blends neighbouring colours along a detected edge, so it CAN
+#            produce shades that were not in the source -- that is what
+#            makes it smoother. Ported to CPU C in src/sdb_xbr.c from
+#            Hyllian's MIT-licensed xBR shaders (libretro/glsl-shaders),
+#            at level 2 and level 3. MIT is compatible with this project's
+#            PolyForm Noncommercial: the notice is kept in the file and in
+#            NOTICE.md. xBRZ -- the family this was originally asked for
+#            as -- is GPL everywhere and is still NOT used; xBR itself is
+#            the MIT original xBRZ was derived from.
+#
+# IT CHANGES THE SIZE OF THE PICTURE: the picture is scaled by the factor
+# below, so the window grows with it. Set the window's scale to 1 (the scaler
+# IS the scale) or the window comes out that many times too big. A 4x xBR
+# picture at 32:9 is very expensive to compute; see README.md for the
+# measured cost of each algorithm.
+#
+# This package is DATA ONLY -- a declaration of a feature whose implementation
+# is src/sdb_display.c plus src/sdb_epx.c and src/sdb_xbr.c, compiled into
+# nes_game and registered by the stable id below. A .nesmod archive cannot
+# carry native code (see the framework's docs/MOD_PACKAGES.md), so the licence
+# here necessarily matches the licence of the code that does the work; it is
+# not separately licensed. The xBR port's own MIT notice travels in
+# src/sdb_xbr.c and NOTICE.md, as MIT requires.
+format_version = 1
+id = "super-dodge-ball.upscaler"
+version = "1.0.0"
+name = "Upscaler"
+author = "Super Dodge Ball Recomp"
+description = "Scales the picture with a pixel-art algorithm: EPX, or xBR at level 2 or 3. Presentation only; the game itself never changes."
+license = "PolyForm-Noncommercial-1.0.0"
+resolver = "declarative"
+save_compatibility = "shared"
+
+# Lowercase CRC-32 of the cartridge payload after the iNES header.
+[[target]]
+game_id = "super-dodge-ball"
+rom_crc32 = "689971f9"
+
+[[feature]]
+id = "upscaler"
+name = "Upscaler"
+description = "Scale the picture with EPX or xBR, 2x to 4x. The game itself never changes."
+group = "Display"
+default_enabled = false
+
+# Which algorithm scales the picture.
+[[option]]
+feature = "upscaler"
+id = "kind"
+label = "Algorithm"
+type = "choice"
+default = "xbr2"
+
+[[option.choice]]
+value = "epx"
+label = "EPX (3x only)"
+
+[[option.choice]]
+value = "xbr2"
+label = "xBR level 2"
+
+[[option.choice]]
+value = "xbr3"
+label = "xBR level 3"
+
+# How much bigger the picture gets. xBR is scale-agnostic and honours all
+# three; EPX is implemented at 3x only, because its 2x and 4x output looks
+# worse than 3x on this picture, and says so when the two disagree.
+[[option]]
+feature = "upscaler"
+id = "scale"
+label = "Scale factor"
+type = "choice"
+default = "3"
+
+[[option.choice]]
+value = "2"
+label = "2x"
+
+[[option.choice]]
+value = "3"
+label = "3x"
+
+[[option.choice]]
+value = "4"
+label = "4x"
+
+# An ACTIVATION plugin registered with nes_mod_register_activation_plugin().
+# It reads the algorithm above via nes_mod_option_value() and arms the
+# scaler; the reset callback stands it down and the picture reverts to
+# whatever the stack beneath it produced.
+[[plugin]]
+feature = "upscaler"
+id = "super-dodge-ball.upscaler"

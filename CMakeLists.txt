@@ -16,10 +16,12 @@
 #                                docs/diorama.md) plus the engine's voxel
 #                                renderer it drives
 #         src/sdb_display.c      the picture filters: the CRT/composite
-#                                presentation and the EPX pixel-art scaler
+#                                presentation and the pixel-art upscaler stage
 #         src/sdb_crt_filter.c   the CRT filter itself (VENDORED, NOTICE.md)
 #         src/sdb_epx.c          the EPX scaler itself (ours, from the
-#                                published rule tables)
+#                                published rule table)
+#         src/sdb_xbr.c          the xBR scaler at levels 2 and 3 (ported from
+#                                Hyllian's MIT shaders; NOTICE.md)
 #   - a post-build copy of mods/ beside the executable (preloaded packages)
 #   - ... and of cheats/, for the same reason RetroArch keeps a cheats/ dir
 cmake_minimum_required(VERSION 3.20)
@@ -110,6 +112,7 @@ nesrecomp_add_cycle_game(nes_game
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_display.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_crt_filter.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_epx.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_xbr.c"
     ${options})
 
 # The diorama view (src/sdb_diorama.c) rides the engine's presentation-only
@@ -130,18 +133,22 @@ set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/src/voxel_screen_profile.c"
     PROPERTIES COMPILE_DEFINITIONS "NESRECOMP_CYCLE_PRESENTATION")
 
-# The two picture filters are hot: the CRT filter runs over nine output
-# pixels for every picture pixel, and the scaler over nine for every pixel
-# too, on every presented frame. The dev tree configures no CMAKE_BUILD_TYPE,
-# so everything else here builds at -O0 (the shipped build is Release, -O3),
-# and at -O0 the filters cost 60 ms and 17 ms a frame -- more than the frame
-# budget, on the stock picture alone. Optimizing these two files alone costs
-# nothing and keeps the vendored source byte-identical to what it says it is.
+# The picture filters are hot: the CRT filter runs over nine output pixels
+# for every picture pixel, the scalers over four to sixteen for every pixel
+# too, on every presented frame -- and xBR is the heaviest of the three
+# algorithms. The dev tree may build without optimization, and at -O0 the
+# filters cost tens of milliseconds a frame, more than the frame budget.
+# -O3 on these files alone is worth a third of their running time over -O2
+# (xBR level 2 at 3x, 16:9: 16.3 ms -> 11.0 ms) and costs nothing elsewhere;
+# it does not reorder floating-point work, so the pictures are byte-identical
+# (measured), and the vendored CRT source stays byte-identical to what it says
+# it is.
 if(NOT MSVC)
     set_source_files_properties(
         "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_crt_filter.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_epx.c"
-        PROPERTIES COMPILE_OPTIONS "-O2")
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/sdb_xbr.c"
+        PROPERTIES COMPILE_OPTIONS "-O3")
 endif()
 target_include_directories(nes_game PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/external/nesrecomp/runner/include")

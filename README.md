@@ -306,35 +306,55 @@ a frame** at the stock 256×240 (768×720 out), **34 ms** on a 32:9 canvas
 (2562×720 out). The window under Xvfb, 300 frames, no screenshots: 55.4 fps
 with nothing on, **28.6 fps** with the filter.
 
-### EPX Upscale
+### Upscaler
 
 *Mods screen → Display*
 
-The picture scaled with **EPX**, the pixel-art scaler: the pixels get bigger
-and their edges are rounded off, so a diagonal line stops being a staircase of
-squares. It **never invents a colour** — every output pixel is one of the
-source's. Presentation only — the guest is untouched.
+The picture scaled with a pixel-art algorithm, so the pixels get bigger and
+their edges stop being a staircase of squares. Three algorithms, three factors:
 
-It was asked for as **xBRZ** first. Every xBRZ implementation in existence is
-GPL (the SourceForge xBRZ project and `atheros/xbrzscale` are GPL-3.0,
-libretro's is GPL-2), and this project is PolyForm Noncommercial, which the
-two cannot be combined under. EPX is the closest cleanly-licensed equivalent,
-and it is implemented here **from the published rule tables** rather than
-vendored, the way the Game Genie decoder is implemented from the published
-scheme — Aseprite, the reference home of EPX, is GPL too. Details in
-[NOTICE.md](NOTICE.md).
+| Algorithm | How it smooths | Colours |
+|---|---|---|
+| **EPX** (3× only) | rounds each corner from the published rule table | **never invents one** — every output pixel is one of the source's |
+| **xBR level 2** | blends along the edge it detects, with corner and thin-line handling | blends neighbours, so new shades appear |
+| **xBR level 3** | level 2 plus a second pass over thin features | slightly more, slightly smoother |
 
-The scale factor is a choice — **2×, 3× or 4×** — and it makes the picture
-that many times bigger, so the window's scale should be **1** to match.
+The **factor** is a choice — **2×, 3× or 4×** — and it makes the picture that
+many times bigger, so the window's scale should be **1** to match. xBR
+honours all three; **EPX is 3× only**, because its 2× and 4× output looked
+worse than 3× on this picture, and the source says so when the two settings
+disagree.
 
-**It is cheap**: 0.4 ms a frame of CPU at 3× (1.2 ms on a 32:9 canvas). The
-window itself pays for the bigger picture, not the scaler.
+**xBR level 2 is the default** — the smoothest picture that still fits a
+frame at 3× on the stock canvas. EPX is there for the blockier look that
+never invents a colour, and level 3 for the player who wants it a shade
+smoother and will pay the extra CPU.
 
-The two compose: the scaler scales the picture and the CRT filter draws the
-mask over the result, and the picture's size is then the scaler's factor
-alone (3× by default). That combination costs 15 ms a frame at the stock
-picture — more than the CRT filter alone (10.3 ms), because the mask is then
-drawn per output pixel instead of per three-pixel block.
+**It is not free.** CPU cost a frame, measured at the stock 256×240 and on a
+16:9 canvas (426×240):
+
+| | stock | 16:9 |
+|---|---|---|
+| EPX 3× | 0.5 ms | 0.8 ms |
+| xBR level 2, 2× / 3× / 4× | 5.2 / 6.7 / 8.9 ms | 8.6 / 11.0 / 14.7 ms |
+| xBR level 3, 2× / 3× / 4× | 7.0 / 9.2 / 12.0 ms | 10.6 / 13.9 / 18.6 ms |
+
+A frame is 16.6 ms, so **EPX and xBR level 2 at 3× fit on the stock picture**
+and EPX still fits on a widescreen canvas; the larger xBR settings spend the
+frame budget and the game will drop frames. Presentation only — the guest is
+untouched (`--frame-log` byte-identical with any of them).
+
+**Licensing.** Both algorithms are credited in their own source files and in
+[NOTICE.md](NOTICE.md): EPX is implemented here from the published
+Scale3x / AdvMAME3x rule table, and xBR is Hyllian's, under **MIT**, ported to
+C from the shaders in `libretro/glsl-shaders`.
+
+The two features compose: the scaler scales the picture and the CRT filter
+draws the mask over the result at 1:1, and the picture's size is then the
+scaler's factor alone. That combination costs more than the CRT filter alone
+(10.3 ms), because the mask is then drawn per output pixel instead of per
+three-pixel block — 15 ms a frame at the stock picture with EPX under it, plus
+the algorithm's own cost from the table above.
 
 ### PPU overclocking
 
@@ -593,7 +613,7 @@ Super Dodge Ball Recomp/
 │   ├── super-dodge-ball.ppu-overclock/1.0.0/manifest.toml
 │   ├── super-dodge-ball.widescreen/1.0.0/manifest.toml
 │   ├── super-dodge-ball.crt/1.0.0/manifest.toml
-│   └── super-dodge-ball.epx/1.0.0/manifest.toml
+│   └── super-dodge-ball.upscaler/1.0.0/manifest.toml
 ├── external/
 │   ├── nesrecomp/                 # engine (pinned submodule, pristine)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
@@ -694,7 +714,7 @@ Full reasoning in [`cheats/README.md`](cheats/README.md) and
 | `--ram-init zeros` | **pass this on every comparison run.** Pattern RAM otherwise, and two runs are not comparable |
 | `--mods-root build-cycle/mods` | the mod catalog. Without it a headless run is stock and stays that way — which is the intended way to A/B a mod |
 | `--remove-character-flicker` `--ppu-overclock N` `--widescreen MODE` `--margin-sprites 0` | the features, from the command line |
-| `--crt 1` `--epx 1` `--epx-scale 3` | the picture filters (CRT/composite, EPX upscale), from the command line |
+| `--crt 1` `--upscaler epx\|xbr2\|xbr3\|off` `--upscaler-scale 2\|3\|4` | the picture filters (CRT/composite, the upscaler), from the command line |
 | `--present-out PATH --present-every N` | writes what the **window** would show |
 | `--shot-every N --screenshot PATH` | the machine's native frame |
 | `--frame-log-at mesen --frame-log FILE` | per-frame state snapshots (RAM, CIRAM, palette, OAM, picture indices) |

@@ -5647,9 +5647,9 @@ would be a separate exercise, and neither is a dependency of the feature. The
 new mode is also **SDB-selected**: another game gets legacy unless it calls the
 setter.
 
-## 38. Picture filters: a CRT/composite filter and a pixel-art scaler (2026-10-24)
+## 38. Picture filters: a CRT/composite filter and a pixel-art upscaler (2026-10-24)
 
-Two presentation-only filters, each its own mod package, applied as the last
+Two presentation-only features, each its own mod package, applied as the last
 stage of the present chain (`src/sdb_display.c`, after the diorama). Both
 change the picture's SIZE, so the window's own scale must be 1 (the filter IS
 the scale); both are off by default; both leave the guest untouched
@@ -5669,7 +5669,7 @@ hard-wired 3x.
 
 The modification is for composition, not for the look. Upstream's filter is an
 upscaler *and* a mask in one pass: it resamples the picture to a presentation
-width and draws the JVC slot mask at 3x that. The pixel-art scaler (38.2) also
+width and draws the JVC slot mask at 3x that. The upscaler (38.2) also
 scales, so running both in series would multiply to 9x. Making the scale a
 parameter lets the mask be drawn at 1:1 over a picture the scaler already
 scaled; the mask geometry is then the same as upstream's either way (the JVC
@@ -5685,20 +5685,27 @@ MiSTer's.
 
 Cost: 10.3 ms/frame at the stock picture (768x720 out), 34 ms on a 32:9 canvas
 (2562x720 out). The dev tree builds at -O0 and the filter is 6x slower there;
-the shipped build compiles the filter at -O2 (a per-file setting in
-`CMakeLists.txt`) so the dev tree matches the release build's order of
-magnitude. The window under Xvfb, 300 frames, no screenshots: 55.4 fps plain,
+the shipped build compiles the filter at -O3 (a per-file setting in
+`CMakeLists.txt`, beside the two scalers) so the dev tree matches the release
+build's order of magnitude. The window under Xvfb, 300 frames, no screenshots: 55.4 fps plain,
 28.6 with the filter.
 
-### 38.2 The pixel-art scaler (`super-dodge-ball.epx`)
+### 38.2 The upscaler (`super-dodge-ball.upscaler`)
 
-The scaler is EPX ("Eric's Pixel Expansion", Eric Johnston, LucasArts, circa
-1992), in the rule-table form published as *EPX / Scale2x / AdvMAME2x* and
-*Scale3x / AdvMAME3x* in Wikipedia's "Pixel-art scaling algorithms" article,
-with 4x as EPX applied twice, which that article states outright. AdvMAME2x /
-Scale2x are Andrea Mazzoleni's; Scale3x / AdvMAME3x are the MAME team's. The
-rules are written out in `src/sdb_epx.c` and never invent a colour: every
-output pixel is one of the source's.
+**One feature, three algorithms, and a factor.** The package ships a single
+`upscaler` feature whose `kind` option picks the algorithm — EPX, xBR level 2,
+xBR level 3 — and whose `scale` option picks the factor. It replaced
+`super-dodge-ball.epx`, whose one feature did EPX at 2x/3x/4x. Three packages
+would have been three declarations of the same present stage, the same
+window-size warning and the same launcher row, and the algorithms differ in
+**kind** rather than in quality, which is what an option is for.
+
+**EPX** is ("Eric's Pixel Expansion", Eric Johnston, LucasArts, circa 1992),
+in the rule-table form published as *Scale3x / AdvMAME3x* in Wikipedia's
+"Pixel-art scaling algorithms" article; the same article publishes *EPX /
+Scale2x / AdvMAME2x*, and the 2x table is Andrea Mazzoleni's. The rules are
+written out in `src/sdb_epx.c` and never invent a colour: every output pixel
+is one of the source's.
 
 It was asked for as **xBRZ** first, and every xBRZ implementation in
 existence is GPL (the SourceForge xBRZ project and `atheros/xbrzscale` are
@@ -5707,20 +5714,102 @@ which the two cannot be combined under. Aseprite, the reference home of EPX,
 is GPL too. So the rules are implemented here from the published tables, the
 way `src/sdb_cheats.c` implements the Game Genie scheme instead of copying
 libretro's: an algorithm is not copyrightable and a published rule table is a
-specification, so implementing the rules is independent work. The package is
-renamed after what it actually is.
+specification, so implementing the rules is independent work.
 
-Cost: 0.4 ms/frame at 3x (1.2 ms at 32:9). The window under Xvfb, 300 frames,
-no screenshots: 55.4 fps plain, 39.5 with the scaler.
+**EPX is 3x only.** The article's 2x table and its "4x is EPX applied twice"
+are both published and neither is implemented: 2x leaves the corner rule too
+little room to read as anything but a chipped pixel, and 4x (EPX applied to
+its own 3x picture) rounds the intermediate pixels so the stair comes back at
+the finer scale. 3x — the window's default scale — was the only factor that
+read as an improvement on this picture. A `scale` choice that disagrees with
+EPX is reported and ignored (`display: EPX is implemented at 3x only; the 2x
+scale is ignored for it`), not silently misapplied.
+
+**xBR** is Hyllian's, under **MIT**, and is what xBRZ derives from. That is
+the whole reason it is here: the family asked for is unavailable and the
+original it was derived from is not, which is the same trade
+`src/sdb_cheats.c` makes on the Game Genie decoder (published scheme, not
+libretro's GPL copy). `src/sdb_xbr.c` is a **CPU C transcription** of
+`xbr-lv2.glsl` and `xbr-lv3.glsl` from `libretro/glsl-shaders`, with the
+copyright and permission notice kept verbatim in the file and recorded in
+NOTICE.md.
+
+It is a transcription, not a wrapper: the shaders run per fragment on a GPU,
+this runs per source pixel on the CPU. The deviations are listed in the file's
+header and each one is a decision, not a drift:
+
+- **Sub-pixel positions are fragment centres**, `((o % f) + 0.5) / f`, which
+  is where a fragment shader's varying lands, not the corner of the cell.
+- **Sampling past the picture clamps to the nearest pixel**, which is the
+  ClampToEdge behaviour libretro gives its samplers. Nothing invents a
+  neighbour it cannot see.
+- **The factor is a parameter.** The level-2 shader fixes `XBR_SCALE 3.0` and
+  uses it in `delta = 1/XBR_SCALE`; level 3's `delta` is a fixed 0.4 and is
+  scale-independent. Both are derived as raising `XBR_SCALE` in the shader
+  would, so 2x, 3x and 4x are one code path and level 3's constant stays
+  constant.
+- **Level 3's `pix1`/`pix2` are undefined in GLSL** when no `nc` lane is true
+  (the shader leaves them uninitialised). Defined here as the source pixel,
+  blend 0 — which is what level 2 produces in that case.
+- **The shaders' own defaults**: level 2 `XBR_EQ_THRESHOLD 15`, `CORNER_C`,
+  `SMOOTH_TIPS`; level 3 `XBR_EQ_THRESHOLD 10`, `XBR_EQ_THRESHOLD2 2`,
+  `XBR_LV2_COEFFICIENT 2`, `corner_type 3`.
+
+**Three fast paths, and each is an identity rather than an approximation.**
+A source pixel whose 3x3 neighbourhood is one colour produces that colour f×f
+times over — `irlv0` multiplies `notEqual(e, f)` by `notEqual(e, h)` and both
+are zero, so every mask and mix weight is zero. The same holds more broadly
+when the gating masks (`edr` and `edri` at level 2, `edr` at level 3) come out
+zero lane for lane: every mix weight the sub-pixel loop could produce is zero,
+so the block is E. Both are checked, not assumed, and both were verified
+**bit-identical** against a reference build with the fast paths disabled — six
+level/factor combinations on two pictures, 0 differing pixels.
+
+That last optimisation matters more than it looks: it is where two thirds of
+the cost went. At 3x on the stock picture, level 2 went 28.0 → 19.7 ms at
+`-O3` and then 19.7 → 6.7 ms with the mask-zero path; level 3 went 34.5 →
+31.2 → 9.2 ms. The three files are compiled at `-O3` (`CMakeLists.txt`), which
+is worth another third over `-O2` and does not reorder floating-point work, so
+the pictures are byte-identical (measured).
+
+**Level 2 or level 3?** Both are shipped, and the difference was judged by
+running them on the same match frame rather than by reputation. At 3x they are
+subtly different: level 3 rounds thin features and corners slightly more, and
+reaches further from the source palette to do it — on one match frame EPX
+produced 17 distinct colours, level 2 164 and level 3 257 — for 35-40% more
+CPU. Neither is visibly wrong and neither has artefacts the other lacks. So
+the choice is the player's (it is what `kind` is for) and no automatic "best
+quality" is claimed. **Level 2 is the default**: it is the smoother of the two
+at 3x on the stock picture for about two thirds of level 3's cost, and it
+fits the frame budget there; EPX stays as the option for a picture that never
+invents a colour, and level 3 for the player who wants the smoothest picture
+and will pay for it.
+
+Cost a frame, measured on this machine at the stock 256x240 and on a 16:9
+canvas (426x240), `-O3`:
+
+| | stock | 16:9 |
+| --- | --- | --- |
+| EPX 3x | 0.5 ms | 0.8 ms |
+| xBR level 2, 2x / 3x / 4x | 5.2 / 6.7 / 8.9 ms | 8.6 / 11.0 / 14.7 ms |
+| xBR level 3, 2x / 3x / 4x | 7.0 / 9.2 / 12.0 ms | 10.6 / 13.9 / 18.6 ms |
+
+A frame is 16.6 ms, so EPX and level 2 at 3x fit on the stock picture and EPX
+still fits on a widescreen canvas; the larger xBR settings spend the budget
+and the pacing loop drops frames. The window under Xvfb, 300 frames, no
+screenshots: 55.4 fps plain, 39.5 with EPX on.
 
 ### 38.3 Composition and the window-scale trap
 
-The two features are independent and **compose**: the scaler scales the picture
-and the CRT filter masks the result at 1:1, so the picture's size is the
-scaler's factor alone (3x by default). They are not exclusive. The
-combination costs 15 ms/frame at the stock picture — more than the CRT
-filter alone (10.3 ms), because the mask is then drawn per output pixel
-instead of per three-pixel block.
+The two features are independent and **compose**: the upscaler scales the
+picture and the CRT filter masks the result at 1:1, so the picture's size is
+the upscaler's factor alone — 3x for EPX, the chosen factor for xBR. They are
+not exclusive. The combination costs 15 ms/frame at the stock picture with
+EPX under the mask — more than the CRT filter alone (10.3 ms), because the
+mask is then drawn per output pixel instead of per three-pixel block — plus
+the algorithm's own cost from 38.2. With xBR the mask is drawn over a picture
+whose pixels are blends, which changes which colours it masks but not how
+many output pixels it visits.
 
 Both change the picture's SIZE, so the window's own scale must be 1 to match:
 the window follows the picture (`cyc_sdl.c: apply_settings` sizes the window
