@@ -15,9 +15,11 @@ That last part is the point. `--screenshot` captures the machine's 256x240 and
 never sees the menu (AGENTS.md: mod/UI work needs --present-out or the window).
 `layer=ui` is the other path.
 
-The menu does not pause the game, so every frame here is a live frame behind the
-menu. That is not incidental: it is the thing a mid-game cheat toggle has to
-work on.
+**The menu pauses the game** (`cyc_sdl.c`: a frame only runs while the menu is
+closed), so nothing advances underneath it: a toggle lands on the first frame
+after the menu closes, and no guest frame separates a reset callback from the
+plugin that runs after it. This docstring said the opposite for a while and that
+cost a run — see AGENTS.md, "Reproducing a mod toggle mid-game".
 
 USAGE
     ui_shot.py --port 9099 --out tmp/ui/menu.png --do 'open' --do 'nav:down:3' --do 'shot'

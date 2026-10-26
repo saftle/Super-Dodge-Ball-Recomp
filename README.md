@@ -568,6 +568,14 @@ opt-in.
   toggle. A margin with no players in it is not a wider game.
 - ~~**Sprites double when both display mods are on**~~ — fixed, with the invariant
   checked rather than assumed.
+- ~~**A mod toggle blanked the margins for four frames**~~ — fixed. Every toggle in
+  the in-game menu runs a full activation pass (reset callbacks, then plugins), so
+  toggling the upscaler re-ran `sdb_ws_disable` and its `memset(s_margin_obj)`
+  wiped every captured margin part — 71 over 11 objects to 0 for four frames — while
+  the game was paused. The store now survives a paused re-apply and is only forgotten
+  when the game has actually run frames with the capture off. `drawn` 23019 → 23099;
+  every other counter identical. `tools/widescreen/menu_toggle.py` and
+  `margin_parts.py` are the repro and the instrument.
 - ~~**Character flickering**~~ — fixed, all three causes.
 
 ---
@@ -654,7 +662,7 @@ Super Dodge Ball Recomp/
 │   ├── release/                   # the release: one command builds, gates
 │   │                              #   and publishes all four artifacts
 │   ├── widescreen/                # compositor measurement: nametable, objects,
-│   │                              #   margin audit, layer order, capture compare
+│   │                              #   margin audit, layer order, capture compare, margin part counts, menu toggles
 │   ├── tas/                       # co-simulation harness (run_tas / diff_tas / judder)
 │   ├── blargg/                    # blargg suite on this engine
 │   ├── frame_gen/                 # MesenCE frame export + oracle Lua

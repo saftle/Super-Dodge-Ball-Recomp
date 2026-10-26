@@ -554,6 +554,53 @@ each object's header carries the row it was sorted by (`r=`), so the order can
 be read off the trace and compared with the rule. Exit 0 in order, 1 out of
 order, 2 nothing checked.
 
+## `menu_toggle.py` — flip a mod feature in the in-game menu, mid-game
+
+Every toggle in the menu runs a **full activation pass** — all reset callbacks,
+then all committed plugins — so toggling the upscaler re-runs the widescreen
+callbacks, and anything `sdb_ws_disable` destroys is destroyed by a feature
+nobody touched (AGENTS.md, "Reproducing a mod toggle mid-game"). The menu exists
+only in the windowed host, it pauses the game, and the only scriptable door into
+it is the host's TCP `menu` command, which navigates by KEY and not by name — so
+this tool takes row **counts** and leaves the eye on a screenshot to confirm the
+row.
+
+```bash
+SDB_VECTOR=tas/vectors/sdb_sweep.input SDB_FRAMES=900 SDB_ANCHOR=0 \
+  SDB_TCP=9097 SDB_CAPTURES=400-900 tools/play_record.sh repro 900
+
+python3 tools/widescreen/menu_toggle.py --port 9097 --at 700 \
+  --section-downs 6 --row-downs 6 --toggle --shot tmp/repro/menu.png
+```
+
+Sections: Display, Graphics, Audio, System, Controls, Cheats, Mods (6 DOWNs).
+Mods rows: Remove character flicker, CRT/Composite, Diorama, Camera pitch, PPU
+overclocking, Extra scanlines, **Upscaler (6)**, Algorithm, …
+
+It resizes the window to 1100×700 first, because at the capture's pinned
+`WindowScale = 1` the right pane is clipped and a `layer=ui` shot shows
+"Display" and nothing else; and it paces the keys ~0.12 s apart, because the
+menu drops batched ones. Neither changes guest state. Exit 0 when every step was
+accepted, 1 on the first refusal, 2 if the debug port never came up.
+
+## `margin_parts.py` — how many margin parts exist, per frame
+
+The per-frame instrument for a **reset**: `sdbw f=N … [o3n=8 …][o4n=8 …]` is the
+compositor's own statement of what it holds, so summing the groups gives what a
+placement gate cannot see.
+
+```bash
+python3 tools/widescreen/margin_parts.py tmp/repro/trace.log --from 690 --to 760
+python3 tools/widescreen/margin_parts.py tmp/repro/trace.log --zeros
+```
+
+`--zeros` prints each run of empty frames with the count held just before it, and
+exits 1 when there is one. The mid-game toggle reads **71 parts over 11 objects →
+0 for four frames (726–729) → 28 → 59**. The run's exit summary says nothing
+about it (`23158 drawn, peak 60`) because the store refills in a second of play —
+which is why this is measured per frame or not at all. Exit 2 when the trace
+holds no `sdbw` lines, i.e. `SDB_TRACE=1` was not set or nothing presented.
+
 ## Attribution
 
 Written for this project, with no third-party code. `cycframe.py` reads the

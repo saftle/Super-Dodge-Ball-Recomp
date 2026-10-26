@@ -480,6 +480,20 @@ static int  s_margin_run;           /* consecutive frames with captures */
 static int  s_margin_count;         /* sprites painted this frame (trace only) */
 static int  s_margin_peak;          /* most sprites painted in one frame */
 
+/* The frame widescreen was last switched OFF, or -1 while it is on. The capture
+ * store is the only part of the margin's state that a switch-off must NOT throw
+ * away unconditionally, because a reset callback runs at the head of EVERY
+ * activation pass (`mod_runtime_activate_plugins`: all resets, then all
+ * plugins) -- so toggling the UPSCALER re-runs `sdb_ws_disable` and then
+ * `sdb_ms_enable`, at a frame where nothing has moved. `sdb_ms_enable` keeps the
+ * store when this frame is the same one, and forgets it when the game has run
+ * frames with the capture off (the parts then describe a match that has moved
+ * on). Measured on a played 16:9 session toggling the upscaler at frame 725:
+ * the store went 71 parts over 11 objects -> 0 for four frames -> 28 -> 59, and
+ * the picture blanked its margins for those frames. AGENTS.md, "Reproducing a
+ * mod toggle mid-game". */
+static long s_margin_off_frame = -1;
+
 /* Keyed by OBJECT, not by list. The object index comes from the display record
  * pointer $821E leaves in $61/$66 (see sdb_margin_object), so a capture always
  * knows which object it belongs to and nothing has to be reassembled.
@@ -5228,6 +5242,23 @@ static void sdb_ws_set_camera(int locked)
      * from "centred" and it changed 650 of 701 follow frames. */
 }
 
+/* Throw the capture store away. The store is only trustworthy while the capture
+ * was running: after the game has played with it off, the parts describe a
+ * match that has moved on, and the per-object records have left them. */
+static void sdb_margin_forget(void)
+{
+    s_margin_run = 0;
+    s_margin_peak = 0;
+    s_margin_lost = 0;
+    memset(s_margin_obj, 0, sizeof s_margin_obj);
+    s_margin_last_cap = -1;   /* armed: a save state restarts s_frame at 0, and
+                               * a last-cap that survives it would keep
+                               * 0 - old under 240 for the whole second run --
+                               * the gate would never stand down again. */
+    s_margin_cur_obj = -1;
+    s_margin_rec = 0;
+}
+
 /* Reset callbacks run before every activation pass, so a disabled feature
  * reliably restores the stock 256-column picture. */
 static void sdb_ws_disable(void)
@@ -5238,17 +5269,11 @@ static void sdb_ws_disable(void)
     s_ws_fixed = 0;
     s_ws_lock = 0;
     s_ws_margin = 0;
-    s_margin_run = 0;
-    s_margin_peak = 0;
-    s_margin_lost = 0;
-    memset(s_margin_obj, 0, sizeof s_margin_obj);
-    s_margin_last_cap = -1;   /* armed like `seen` (memset above): a reload
-                               * restarts s_frame at 0, and a last-cap that
-                               * survives it would keep 0 - old under 240 for
-                               * the whole second run -- the gate would never
-                               * stand down again. */
-    s_margin_cur_obj = -1;
-    s_margin_rec = 0;
+    /* The capture store SURVIVES this, and the frame is recorded so
+     * `sdb_ms_enable` can tell "switched off for an instant, by a toggle of some
+     * other feature" from "switched off while the game played on". Nothing is
+     * drawn while `s_ws_margin` is 0, so keeping the store draws nothing. */
+    s_margin_off_frame = s_frame;
     nes_mod_set_function_hook_enabled("super-dodge-ball.margin.b5-8483", 0);
     nes_mod_set_function_hook_enabled("super-dodge-ball.margin.b5-8302", 0);
     nes_mod_set_function_hook_enabled("super-dodge-ball.margin.b5-8231", 0);
@@ -5380,6 +5405,14 @@ static void sdb_ws_enable(void)
  * bit-identical with this on or off. */
 static void sdb_ms_enable(void)
 {
+    /* An activation pass may be re-running the same features at a paused frame
+     * (a toggle of some OTHER feature -- the upscaler), which is not a change of
+     * the capture's circumstances at all: keep the store, or the margins empty
+     * and refill over the next second of play. One guest frame is tolerated
+     * because the store is the previous frame's list by construction. */
+    if (s_margin_off_frame >= 0 && s_frame - s_margin_off_frame > 1)
+        sdb_margin_forget();
+    s_margin_off_frame = -1;
     nes_mod_set_function_hook_enabled("super-dodge-ball.margin.b5-8483", 1);
     nes_mod_set_function_hook_enabled("super-dodge-ball.margin.b5-8302", 1);
     nes_mod_set_function_hook_enabled("super-dodge-ball.margin.b5-8231", 1);
