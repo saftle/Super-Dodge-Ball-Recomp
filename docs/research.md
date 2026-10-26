@@ -5882,3 +5882,160 @@ the window at scale 3 with a filter on makes the window 2304x2160 (5 million
 pixels) and the game runs at a third of its frame rate. The game cannot read
 the window's scale, so `sdb_display_enable_crt()` and
 `sdb_display_enable_scaler()` print the warning once when the feature turns on.
+
+## 39. The margin's clock: the capture is one frame ahead, and the depth order is by screen row
+
+*2026-10-26. A played session (4125 frames, 16:9, follow camera, all three
+mods) reported by the owner: a doubled character, a body that went missing, a
+character that vanished for two frames, and a layer that flipped. Four
+symptoms, two causes.*
+
+### 39.1 The capture is one frame ahead of the picture
+
+**THE GAME BUILDS ITS SPRITE LIST DURING FRAME N AND THE PPU RENDERS IT IN
+FRAME N+1.** The capture hook at `$8483` fires inside that build, so what it
+reads is frame N+1's sprite list — while the picture being presented at frame
+N was rendered from the list built a frame earlier.
+
+The margin painted what it had just captured, into frame N's picture. Its copy
+of a sprite and the machine's copy of the same sprite were therefore a frame
+apart, and — because the camera moves in 6-7 px steps — a camera step apart in
+columns.
+
+**THE DOUBLED CHARACTER (frame 453).** The game re-emitted object 1 with a new
+pose at frame 453 and the margin drew it at once; the machine still had the
+old pose in OAM (the OAM at composite time 453 holds object 1's left column at
+columns 7, 5, 5, 5 — the pose from the previous emission). The margin's copy
+of the same column landed at columns 4, 2, 2, 1, so the upper-left and
+lower-left characters were drawn twice, three columns apart, in two poses.
+
+**THE MISSING BODY (frames 589, 593, 621).** The prune asks "did the machine
+paint this sprite?" at the part's own OAM column — and the part's column was
+the *next* frame's (12) while the machine's column was this frame's (5).
+Columns 12-19 were painted, by the machine's *other* sprites, so the margin
+retired its copy of a part the machine was **not** holding. That part sat at
+OAM X 5, inside the eight columns the PPU clips, so the margin was the only
+renderer of those columns and the band lost them.
+
+**THE FIX IS TO PAINT THE PREVIOUS FRAME'S LIST.** Every part keeps its
+previous frame's values (`SdbMargin`'s `p_*` fields) and the draw sites paint
+those (`sdb_margin_prev`). That is the same one-frame delay the
+character-flicker mod already uses for its published list ("present the last
+complete list only on the first capture frame"), and it makes the margin's
+copy of a sprite and the machine's copy of it land on the same columns. A
+part the game has only just started emitting has no previous value and is not
+painted: the picture has no such sprite in it.
+
+After it, at frame 453 the margin places object 1 at columns 7, 5, 5, 5 on
+rows 192, 200, 208, 216 — the machine's OAM holds the same tiles at x 7, 5,
+5, 5 on y 191, 199, 207, 215. Same sprite, same place.
+
+This is also the answer to research §35's open "camera-lag term": it was never
+a camera problem, it was a frame problem.
+
+### 39.2 The retirement rule measured the silence, not the hide
+
+The margin retired a hidden object after `SDB_MARGIN_HIDDEN_STALE` (16) frames
+of **silence** — `hidden && (frame - seen > 16)`, where `seen` is the frame the
+game last *emitted* the object. That conflates "the game has been hiding this"
+with "the game has not emitted this", and the second says nothing about the
+first.
+
+Object 5 was emitted at frame 609 and not again until 697 — 88 frames of
+silence — and the game hid it only on frames 695-698, a four-frame blink of
+the kind §2.1 measures. The margin read the blink together with the silence
+and retired a **live** character on the first frame of the blink, so it
+vanished for two frames and came back when the game emitted it again. The same
+thing at 887-888, and the same object was retired 85 times over 2000 frames.
+
+**THE LENGTH OF THE CURRENT HIDE IS THE MEASURE** (`sdb_margin_hidden_runs`):
+a hide that has been held for more than 16 frames without lifting is the
+retirement, and a four-frame blink never is. Over the whole capture every
+hidden run is four frames long except one hundred-frame run on the same
+object (1655-1754, after which it was emitted again at 1757).
+
+### 39.3 The depth order is by screen row, and it is not the OAM's
+
+The margin painted its objects in **record-slot order**, which is the order the
+game keeps its thirteen display records in — nothing to do with depth. Two
+characters that overlap and are painted in the wrong order show one of them in
+front of the other, and on a court drawn in perspective that is one character's
+legs across another's face.
+
+**THE COURT IS DRAWN IN PERSPECTIVE: THE CHARACTER FURTHER UP THE SCREEN IS
+THE ONE BEHIND, AND THE ONE FURTHER DOWN IS IN FRONT.** The margin paints into
+a canvas where the last one painted is on top, so it paints its objects **top
+to bottom** and the lowest one wins.
+
+Measured on the capture, frames 1756-1775: the green character's green pixels
+in the band region hold at 105 from 1758 to 1773 and drop only at 1774, when
+the character actually leaves the screen. The slot order had them fall from
+106 to 56 at frame 1762 — the flip — and stay there.
+
+Three sources of order were tried and two of them are wrong:
+
+- **The game's emission order** (the order the strip walk at `$8483` emits the
+  objects in) is the game's own order, but it is sorted by the team's key, not
+  by the row, and the two overlapping characters come out the other way round.
+  It is kept as the **tie-break** for two characters standing on the same row.
+- **The display list at `$067C`** cannot be read for it at all: it is rebuilt
+  every frame and by the time the compositor runs it holds only the last
+  frame's additions. At frames 1761-1763 it read `0 1` and `0 1 5` against a
+  picture the OAM shows twenty-odd sprites for.
+- **The OAM** is the same order as the emission for the objects the machine
+  actually drew, but an object the game culled has no slot at all, and two of
+  those overlapping in the right margin come out in an arbitrary order — which
+  is the far-right pair at frame 1770, where it swaps.
+
+**AN OBJECT THE GAME DID NOT EMIT MUST NOT BE SORTED AS IF IT WERE.** A first
+version of the row sort kept only the objects the game emitted and put the
+rest last — and "last" means *in front*, so a character the game had not
+emitted that frame was drawn over the ones it had, and the layering flickered.
+Every object with parts goes in the sort; the emission order only breaks the
+ties.
+
+### 39.4 Two traps in measuring this
+
+**THE GREEN-PIXEL COUNT IS A POSITION MEASURE, NOT A LAYERING ONE.** It was
+read as the latter for a while, and it made the margin's order look right when
+it was wrong: the green character's torso tile moves off the machine's left
+edge as the camera pans, so the count falls with the position even when
+nothing about the layering changed. Read the layering on the machine's own
+picture — the same run with `--margin-sprites 0` — and on the frames where
+both characters are still inside it.
+
+**A WINDOWED CAPTURE AND A HEADLESS REPLAY OF THE SAME VECTOR ARE NOT THE
+SAME MACHINE** (AGENTS.md), so the pre/post comparison has to be two windowed
+captures. They are byte-identical to each other, frame for frame, which is
+what makes the comparison worth anything.
+
+### 39.5 The gates
+
+The four symptoms are all frame-to-frame artefacts, and the instrument that
+sees them is the **frame-to-frame difference of the margin's own contribution**:
+the difference between a run with the margin sprites on and the same run with
+`--margin-sprites 0`, which is what the margin added to the picture.
+
+| symptom | frames | before | after |
+|---|---|---|---|
+| doubled character | 452 → 453 | 169 px | **0** |
+| body missing | 588 → 589 | 55 px | **0** |
+| body missing | 592 → 593 | 42 px | **0** |
+| body missing | 620 → 621 | 40 px | **0** |
+| character vanishes | 694 → 695 | 384 px | **0** |
+| character vanishes | 886 → 887 | 397 px | **0** |
+
+The layering is not a frame-to-frame artefact — it is a steady state that
+flips once — and it is read on the green-pixel count across a window
+(39.3) or on the machine's own picture.
+
+**`tools/widescreen/margin_delta.py`** reports the margin's contribution per
+frame; **`tools/widescreen/cmp_captures.py`** compares two captures frame by
+frame, which is the pre/post instrument the margin's recorded baselines cannot
+be; **`tools/widescreen/layer_order.py`** checks the paint order against the
+rule in 39.3, off the `r=` row the `sdbw` line now carries.
+
+The machine's own 256 columns are still untouched — `native_cols.py` reports 0
+pixels inside the run and 0 failures — and the duplicated-part audit still
+passes. The margin's capture and off-edge counts are unchanged, so the guest
+never saw any of it.

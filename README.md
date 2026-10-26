@@ -245,9 +245,14 @@ frame that fails falls back to the ordinary centred picture, which is why title
 screens and menus just work.
 
 Eleven placement and boundary bugs were found and fixed while auditing the margins,
-**ten of them only by playing the game** and replaying the session. If something
-looks wrong near an edge, [recording a playthrough](#recording-a-playthrough) is
-the fastest route to a frame number.
+**ten of them only by playing the game** and replaying the session. Four more came
+out of a later played session — a doubled character, a body that went missing, a
+character that vanished for two frames and a layer that flipped — and they were
+**one cause each**: the margin's capture is one frame ahead of the picture, and
+its depth order was its record-slot order, which is not depth
+([§39](docs/research.md)). If something looks wrong near an edge,
+[recording a playthrough](#recording-a-playthrough) is the fastest route to a frame
+number.
 
 ### Diorama
 
@@ -511,6 +516,27 @@ opt-in.
 
 ### Resolved, and worth not re-investigating
 
+- ~~**The margin drew a doubled character, a missing body, a character that
+  vanished for two frames, and a layer that flipped**~~ — **two causes, both in
+  the margin's clock and its depth order.** The margin's capture is **one frame
+  ahead of the picture**: the game builds its sprite list during frame N and the
+  PPU renders it in frame N+1, so the margin was painting the next frame's
+  list into this frame's picture, and its copy of a sprite sat a camera step
+  from the machine's copy of the same one. That is the doubled character and the
+  missing body. And the margin's depth order was its **record-slot** order,
+  which is not depth: the court is drawn in perspective, so the character lower
+  down the screen is in front, and one character's legs came across another's
+  face. Fixed by painting the previous frame's list and by painting top to
+  bottom by screen row.
+  [`docs/research.md` §39](docs/research.md),
+  [`docs/plan.md` 24](docs/plan.md).
+
+  **The lesson: a frame-to-frame artefact is a clock, and the machine's own
+  picture is the only reference.** The green-pixel count that looked like a
+  layering measurement is a *position* measurement — a character walking off
+  the machine's left edge takes its pixels with it — and it made the wrong
+  order look right for a while.
+
 - ~~**Bean Ball: the sprite list shrinks while you run the length of the map**~~ —
   **the game does emit fewer sprites; the margin was throwing them away.** Not the
   flicker mod: on every build frame the machine's live OAM and the mod's published
@@ -628,7 +654,7 @@ Super Dodge Ball Recomp/
 │   ├── release/                   # the release: one command builds, gates
 │   │                              #   and publishes all four artifacts
 │   ├── widescreen/                # compositor measurement: nametable, objects,
-│   │                              #   margin audit, bounds, anchor, JSON trace
+│   │                              #   margin audit, layer order, capture compare
 │   ├── tas/                       # co-simulation harness (run_tas / diff_tas / judder)
 │   ├── blargg/                    # blargg suite on this engine
 │   ├── frame_gen/                 # MesenCE frame export + oracle Lua
@@ -1117,12 +1143,13 @@ the canonical document for constraints, verification procedures, known issues an
 every gate that has to pass before a change lands. Start here before touching
 anything.
 
-**[docs/research.md](docs/research.md)** — 32 sections of deep research: the flicker
+**[docs/research.md](docs/research.md)** — 39 sections of deep research: the flicker
 analysis and all three of its causes (§2, §2.1), the framework and how discovery
 works (§3), the NMI dispatcher and the game's fixed bank (§13), the MesenCE oracle
 (§16), PPU overclocking (§23), VSync (§24), widescreen (§25), the eleven margin-sprite
-bugs and why ten needed a human (§26), the pan judder and its proof (§27), and the
-camera anchor (§28).
+bugs and why ten needed a human (§26), the pan judder and its proof (§27), the camera
+anchor (§28), and the margin's clock — why its capture is one frame ahead of the
+picture and why its depth order is by screen row (§39).
 
 **[docs/plan.md](docs/plan.md)** — the living project plan and the open-issues list,
 including the two open bugs and exactly what the next measurement should be.

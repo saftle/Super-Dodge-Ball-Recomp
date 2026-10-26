@@ -1,12 +1,12 @@
 # tools/widescreen — analysis behind research.md §25 and §26
 
-Eight scripts, and one of them is shared rather than run. Five read a
-`--frame-log` binary or a trace and back a specific claim in
-`docs/research.md` §25-26; `json_trace.py` reads the `SDB_TRACE_JSON` stream
-instead, and `bounds_gate.py`, `anchor_gate.py` and `native_cols.py` read the
-`--present-out` PNGs rather than a log, and `zp_writers.py` is a ROM byte scan
-rather than either.
-`cycframe.py` is the `--frame-log` reader the other four sit on.
+A set of scripts, and one of them is a library rather than a tool. Several read
+a `--frame-log` binary or a trace and back a specific claim in
+`docs/research.md`; `json_trace.py` reads the `SDB_TRACE_JSON` stream
+instead, and `bounds_gate.py`, `anchor_gate.py`, `native_cols.py`,
+`cmp_captures.py` and `margin_delta.py` read the `--present-out` PNGs rather
+than a log, and `zp_writers.py` is a ROM byte scan rather than either.
+`cycframe.py` is the `--frame-log` reader the others sit on.
 Nothing here runs the emulator; make the log first.
 
 **`gate_margin.sh` is the exception and it does run the emulator**: it is a
@@ -491,6 +491,68 @@ care belongs in any tool pairing a capture with a trace line.
 Exit 0 clean, 1 pixels inside the machine's own run, **2 measured nothing** — and
 a clean pass over zero frames is the failure this project keeps paying for, so
 read the frame count in the output.
+
+## `cmp_captures.py` — two captures, frame by frame
+
+Research §39. The **pre/post instrument**: the same schedule on two builds,
+compared pixel for pixel. The margin's recorded baselines do not reproduce
+(research §34, plan item 19), so a verdict against a quoted number means
+little — a comparison of two builds on the same inputs needs no baseline at
+all.
+
+```bash
+python3 tools/widescreen/cmp_captures.py tmp/before tmp/after
+python3 tools/widescreen/cmp_captures.py tmp/before tmp/after --regions
+```
+
+Both arguments are directories of `w_<frame>.png` files, as `--present-out`
+writes them. Exit 0 identical, 1 they differ, 2 nothing was compared — and a
+clean pass over zero frames is the failure this project keeps paying for, so
+read the frame count in the output.
+
+**Compare a windowed capture with a windowed capture.** A headless replay of
+the same vector is a different machine (AGENTS.md), so the two differ by the
+game state as well as by the frame index, and neither difference is what you
+are looking for.
+
+## `margin_delta.py` — what the margin contributed to a frame
+
+Research §39. The margin draws the characters the game culled off-screen; what
+it *contributed* is the difference between a run with the margin sprites on
+and the same run with `--margin-sprites 0`.
+
+```bash
+python3 tools/widescreen/margin_delta.py tmp/on tmp/off 452 453 588 589
+```
+
+Per frame: the differing pixel count and the column bands it is in. Two uses:
+comparing **two frames of one run** answers "did the margin change between
+these?", and a jump in the contribution is the margin redrawing something — a
+doubled character, a body that went missing, a character that vanished for two
+frames. Comparing **two builds** answers "did my change move the margin's
+contribution?".
+
+**The count is a POSITION measure, not a layering one.** A character walking
+off the machine's left edge takes its green pixels with it, so the count falls
+with the position even when nothing about the layering changed. Read the
+layering on the machine's own picture (`--margin-sprites 0`) and on the frames
+where both characters are still inside it.
+
+## `layer_order.py` — the depth rule, as a gate
+
+Research §39. The court is drawn in perspective, so the character further UP
+the screen is the one BEHIND and the one further down is in front. The margin
+paints into a canvas where the last one painted is on top, so it must paint
+its objects **top to bottom**.
+
+```bash
+python3 tools/widescreen/layer_order.py tmp/after/trace.log
+```
+
+The `sdbw` line lists the objects in the order the margin painted them, and
+each object's header carries the row it was sorted by (`r=`), so the order can
+be read off the trace and compared with the rule. Exit 0 in order, 1 out of
+order, 2 nothing checked.
 
 ## Attribution
 

@@ -243,6 +243,57 @@ typedef struct {
     uint8_t stale;      /* consecutive prune passes the machine has still not
                          * painted a CLAIMED part's cell. See
                          * SDB_MARGIN_CLAIM_STALE. */
+
+    /* THE PREVIOUS FRAME'S VALUES OF ALL OF THAT.
+     *
+     * THE MARGIN'S CAPTURE IS ONE FRAME AHEAD OF THE PICTURE, AND THAT IS
+     * NOT A DETAIL.
+     *
+     * The game builds its sprite list DURING frame N and the PPU renders it
+     * in frame N+1, so the capture at frame N describes frame N+1's picture.
+     * The picture being presented at frame N was rendered from the list built
+     * a frame earlier -- and the machine's own copy of a sprite sits at the
+     * column the game wrote for THAT list, while the margin's copy sits at
+     * the column for the NEXT one.
+     *
+     * MEASURED on the test-1 capture (a played session at 16:9), frame 453:
+     * the game re-emitted object 1 with a new pose and the margin drew it
+     * immediately, while the machine still had the old pose in OAM (the OAM
+     * at composite time 453 holds object 1's left column at columns 7, 5, 5,
+     * 5 -- the pose from the previous emission). The margin's copy of the
+     * same column landed at columns 4, 2, 2, 1, so the character was drawn
+     * twice, three columns apart, with two different poses: the upper-left
+     * and lower-left characters showed a doubled body for one frame.
+     *
+     * The same one-frame gap is what loses a body part. The prune asks
+     * "did the machine paint this sprite?" at the part's own OAM column, and
+     * at frame 589 the margin's column was the NEXT frame's (12) while the
+     * machine's column was this frame's (5). Columns 12-19 were painted -- by
+     * the machine's OTHER sprites -- so the margin retired its copy of a
+     * part the machine was NOT holding, and the character lost a body row
+     * (the part was at OAM X 5, which is inside the eight columns the PPU
+     * clips, so the margin was the only renderer of those columns and the
+     * band lost them).
+     *
+     * So the margin paints the values it had on the PREVIOUS frame, which is
+     * the list the picture was rendered from. That is the same one-frame
+     * delay the character-flicker mod uses for its published list ("present
+     * the last complete list only on the first capture frame"), and it is
+     * what makes the margin's copy of a sprite and the machine's copy of it
+     * land on the same columns.
+     *
+     * `p_have` is 0 for a part that did not exist on the previous frame -- a
+     * part the game has just started emitting -- and such a part is not
+     * painted: the picture has no such sprite in it.
+     */
+    int16_t p_dx;
+    uint16_t p_rec_x;
+    int16_t p_oam_x;
+    int16_t p_y;
+    uint8_t p_tile;
+    uint8_t p_attr;
+    uint8_t p_own;
+    uint8_t p_have;
 } SdbMargin;
 
 /* The two emitter sites, which cull identically but store their tile and
@@ -363,6 +414,12 @@ static int s_trace;                    /* SDB_TRACE=1: per-frame trace */
  * parse-identical and an enriched one still audits. */
 static int s_trace_parts;              /* SDB_TRACE_PARTS=1: per-part state */
 #define SDB_TRACE_PARTS (s_trace_parts)
+/* SDB_TRACE_OAM=1 dumps EVERY OAM slot on the presented frame, not just the
+ * eight columns the PPU clips. The band line cannot answer "where did the
+ * machine put its copy of this sprite", and that question is the whole of the
+ * margin's placement. */
+static int s_trace_oam;                /* SDB_TRACE_OAM=1: every OAM slot */
+#define SDB_TRACE_OAM (s_trace_oam)
 /* one macro so every call site reads the same flag the same way; the value is
  * a variable set once at session start from the environment. */
 
@@ -548,6 +605,33 @@ typedef struct {
     int claimed;       /* the game took a part over since the last prune, and
                         * the prune has to run again to see whether the
                         * machine's picture has caught up with it */
+    /* HOW LONG THE GAME HAS BEEN SAYING "I AM NOT SHOWING THIS".
+     *
+     * The record's byte 0 is the state byte `$43`, and `($43 & $70) == $20`
+     * is the game's own "I am not showing this" (research 2.1's cull gate).
+     * The margin used to retire an object on `hidden && (frame - seen > 16)`,
+     * and the SILENCE in that test is the wrong clock: it conflates "the game
+     * has been hiding this for a long time" with "the game has not emitted
+     * this for a long time", and the second says nothing about the first.
+     *
+     * MEASURED on the test-1 capture (a played session at 16:9): object 5 was
+     * emitted at 609 and not again until 697 -- 88 frames of silence, with the
+     * game hiding it only on 695-698, a four-frame blink. The margin read the
+     * blink together with the silence and retired the character on the first
+     * frame of the blink (695), so it vanished for two frames and came back
+     * when the game emitted it again (697). The same thing at 887-888, and the
+     * same object was retired 85 times over 2000 frames.
+     *
+     * The run is what separates the two. The game's blink is FOUR frames long
+     * (research 2.1 measures it at four frames in nine, one object at a time),
+     * and the retirement the rule exists for -- the ball, hidden for 517
+     * frames and stopped being emitted at 933 -- is a hide that never lifts.
+     * A hide held for more than SDB_MARGIN_HIDDEN_STALE frames without lifting
+     * is the second kind, and a hide that lifts is the first, whatever the
+     * silence around it was. */
+    long hide_since;   /* the frame the current hidden run began */
+    long hide_last;    /* the frame the run was last seen on */
+    int hide_run;      /* how many frames the run has lasted, as measured */
 } SdbMarginObj;
 
 static SdbMarginObj s_margin_obj[SDB_MARGIN_OBJECTS + 1];  /* +1 = discard bin */
@@ -555,6 +639,16 @@ static int s_margin_cur_obj = -1;   /* the object $821E is emitting right now */
 static uint16_t s_margin_rec;       /* its $0618-relative display record */
 static long s_margin_build;         /* bumped when $0617 restarts a list */
 static uint8_t s_margin_prev_cursor;
+/* THE ORDER THE GAME EMITTED ITS OBJECTS IN, which is its depth order.
+ * See sdb_margin_draw_order. */
+static uint8_t s_margin_emit[SDB_MARGIN_OBJECTS];
+static int s_margin_emit_n;
+/* The order as it was on the PREVIOUS frame -- the one the picture was
+ * rendered from. See sdb_margin_draw_order and SdbMargin's note on the
+ * one-frame delay: the capture at frame N is frame N+1's list, so the depth
+ * order that goes with it is frame N's order too. */
+static uint8_t s_margin_emit_prev[SDB_MARGIN_OBJECTS];
+static int s_margin_emit_prev_n;
 
 /* $8231, one instruction after $821E stores this object's display record into
  * $4E. $61/$66 still holds the record pointer, so `(ptr - $0618) / 7` is the
@@ -1028,6 +1122,28 @@ static int sdb_margin_col(const SdbMargin *m, int scroll)
     return (int)m->rec_x + m->dx - scroll - 4;
 }
 
+/* THE PART AS THE PICTURE WAS RENDERED FROM.
+ *
+ * The capture at frame N is frame N+1's sprite list, so the values the draw
+ * sites use are the PREVIOUS frame's. See SdbMargin's note on the one-frame
+ * delay: painting the current values put the margin's copy of a sprite one
+ * camera step away from the machine's copy of the same sprite, which is a
+ * doubled character (frame 453) and a missing body row (frame 589) of the
+ * test-1 capture.
+ */
+static SdbMargin sdb_margin_prev(const SdbMargin *m)
+{
+    SdbMargin p = *m;
+    p.dx = m->p_dx;
+    p.rec_x = m->p_rec_x;
+    p.oam_x = m->p_oam_x;
+    p.y = m->p_y;
+    p.tile = m->p_tile;
+    p.attr = m->p_attr;
+    p.own = m->p_own;
+    return p;
+}
+
 /* The one correction to make to this object's record anchor this frame, or 0.
  *
  * THE PROBLEM. The margin places a part with the latched scroll
@@ -1086,7 +1202,12 @@ static int sdb_object_delta(const SdbMarginObj *ob, int *row_corr)
     memset(rseen, 0, sizeof rseen);
     int parts = 0;
     for (int i = 0; i < ob->n; i++) {
-        const SdbMargin *m = &ob->parts[i];
+        const SdbMargin *m0 = &ob->parts[i];
+        /* The previous frame's values: the list the picture was rendered
+         * from. See sdb_margin_prev. */
+        if (!m0->p_have) continue;
+        SdbMargin mm = sdb_margin_prev(m0);
+        const SdbMargin *m = &mm;
         int prow = m->y < 0 ? 0 : (m->y >= 240 ? 239 : m->y);
         /* THE PART'S SCREEN COLUMN, on whichever basis this object is on.
          * See sdb_margin_col: the game's own placement when the machine drew
@@ -1168,6 +1289,17 @@ static int sdb_margin_capture(uint16_t addr)
      * true one all along; only the field the code kept was wrong. */
     if (s_margin_cur_obj >= 0 && s_margin_cur_obj < SDB_MARGIN_OBJECTS)
         s_margin_obj[s_margin_cur_obj].seen = s_frame;
+    /* THE STRIP-WALK ORDER: the order the game EMITS the objects' sprites in,
+     * which is the order they land in OAM. The solo emitters ($8302) are a
+     * different pass and are not in it -- see sdb_margin_draw_order. */
+    if (addr == SDB_MARGIN_STRIP && s_margin_cur_obj >= 0
+        && s_margin_cur_obj < SDB_MARGIN_OBJECTS) {
+        int seen = 0;
+        for (int i = 0; i < s_margin_emit_n; i++)
+            if (s_margin_emit[i] == s_margin_cur_obj) { seen = 1; break; }
+        if (!seen && s_margin_emit_n < SDB_MARGIN_OBJECTS)
+            s_margin_emit[s_margin_emit_n++] = (uint8_t)s_margin_cur_obj;
+    }
     /* And the GLOBAL freshness: the stand-down's non-hidden half is "the game
      * stopped emitting ANYTHING", so the gate has to know when any object was
      * last captured. Guarded like `seen`, so the cursor-pin and out-of-range
@@ -1643,7 +1775,13 @@ static int sdb_margin_capture(uint16_t addr)
             m = &o->parts[i]; break;
         }
     }
-    if (!m) m = &o->parts[o->n++];
+    if (!m) {
+        m = &o->parts[o->n++];
+        /* A part the game has only just started emitting was not in the
+         * picture's sprite list, so there is nothing of it to paint. See
+         * SdbMargin's note on the one-frame delay. */
+        m->p_have = 0;
+    }
     m->keyed = (uint8_t)strip_key;
     m->id = (int16_t)widx;
     m->b = s_margin_build;
@@ -2199,6 +2337,211 @@ static int sdb_margin_live(const SdbMarginObj *ob, uint16_t rec)
         && cyc_mod_peek((uint16_t)(rec + 1)) == ob->id1;
 }
 
+/* HOW LONG THE GAME HAS BEEN HIDING EACH OBJECT, in frames.
+ *
+ * The record's byte 0 is the state byte `$43`, and `($43 & $70) == $20` is
+ * section 2.1's cull gate -- the game's own "I am not showing this". The
+ * margin retires a hidden object after SDB_MARGIN_HIDDEN_STALE frames, and
+ * the question is which frames count.
+ *
+ * THE OLD RULE COUNTED THE SILENCE, AND THE SILENCE IS THE WRONG CLOCK. It
+ * read `hidden && (frame - seen > 16)`, where `seen` is the frame the game
+ * last EMITTED the object. That conflates two different things: "the game has
+ * been hiding this for a long time" and "the game has not emitted this for a
+ * long time". The second says nothing about the first.
+ *
+ * MEASURED on the test-1 capture (a played session at 16:9, windowed replay
+ * of tmp/test-1/repro.input): object 5 was emitted at 609 and not again until
+ * 697 -- 88 frames of silence -- and the game hid it only on frames 695-698,
+ * a four-frame blink of the kind section 2.1 measures (four frames in nine,
+ * one object at a time). The margin read the blink together with the silence
+ * and retired the character on the FIRST frame of the blink, so it vanished
+ * for two frames and came back when the game emitted it again. The same
+ * thing at 887-888, and the same object was retired 85 times over 2000
+ * frames. Every one of those retirements was a character disappearing for two
+ * frames in the middle of a live match.
+ *
+ * THE RUN IS WHAT SEPARATES THEM. The blink is four frames long and the hide
+ * lifts; the retirement the rule exists for -- the ball, hidden for 517
+ * frames and stopped being emitted at 933 -- is a hide that never lifts. So
+ * the length of the CURRENT hide is the measure, and a hide that has been
+ * held for more than SDB_MARGIN_HIDDEN_STALE frames without lifting is the
+ * second kind whatever the silence around it was.
+ *
+ * Measured on the same capture, the whole run: every hidden run is four
+ * frames long except one hundred-frame run on the same object 5 (frames
+ * 1655-1754, after which it was emitted again at 1757), and the other twelve
+ * objects are hidden for four frames at a time or not at all.
+ *
+ * Called once per frame, before the frame's captures, so the run is measured
+ * on the record the game last wrote -- the same record the draw sites read.
+ */
+static void sdb_margin_hidden_runs(void)
+{
+    for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+        SdbMarginObj *ob = &s_margin_obj[o];
+        uint16_t rec = (uint16_t)(SDB_REC_BASE + SDB_REC_STRIDE * o);
+        int hid = (cyc_mod_peek(rec) & SDB_STATE_MASK) == SDB_STATE_HIDE;
+        if (!hid) {
+            ob->hide_since = 0;
+            ob->hide_last = 0;
+            ob->hide_run = 0;
+            continue;
+        }
+        /* A gap means the hide lifted and came back: that is a new run. */
+        if (ob->hide_since == 0 || ob->hide_last < s_frame - 1) ob->hide_since = s_frame;
+        ob->hide_last = s_frame;
+        ob->hide_run = (int)(s_frame - ob->hide_since + 1);
+    }
+}
+
+/* THE GAME'S OWN DEPTH ORDER, for the margin's draw loop.
+ *
+ * The margin used to draw its objects in SLOT order, and the slot is the
+ * record index -- the order the game happens to keep its thirteen display
+ * records in. That is nothing to do with depth: the game sorts its display
+ * list and emits the sprites in that order, so the LOWER OAM slot is the
+ * character in FRONT. Two characters that overlap and are drawn by the margin
+ * in the wrong order show one of them in front of the other, and the player
+ * sees the layer flip.
+ *
+ * MEASURED on the test-1 capture (a played session at 16:9): objects 9 and 11
+ * overlap in the revealed band on the left of the court. The machine's own
+ * OAM at frame 1762 has object 9 in slots 9-14 and object 11 in slots 15-19,
+ * so object 9 is the one in front -- and the margin drew 9 then 11, so
+ * object 11 went in front and the character changed which half of it was
+ * covered. The layer is right at 1761, wrong from 1762 to 1766, and right
+ * again from 1863 when the camera comes back.
+ *
+ * THE ORDER IS THE OAM'S OWN, WALKED THE WAY THE MARGIN PAINTS.
+ *
+ * The margin paints into a canvas where the LAST one painted is the one on
+ * top, and the sprites lower in the OAM are the ones the machine draws
+ * above. So the margin walks the OAM in order -- the first slot first, the
+ * last slot last -- and the layering it produces is the machine's.
+ *
+ * THE OAM IS THE SOURCE, AND IT IS THE RIGHT ONE. The game sorts its display
+ * list ($E32D appends, $8040 sorts by the sort key) and emits each object's
+ * sprites as it reaches it, so the object's sprites land in OAM in the
+ * depth order. The margin finds each object's slot by matching its parts
+ * against the OAM (tile, row and column) -- exact, because two objects
+ * cannot hold a part with the same tile, the same row and the same column
+ * without being in the same place.
+ *
+ * The order the objects are VISITED in is not usable: the capture hook fires
+ * at the solo emitters as well as at the strip walk, and the two are
+ * different passes, so the visit order disagrees with the OAM. Measured on
+ * the test-1 capture at frame 1763, the visit order put object 11 first
+ * while the OAM has object 1 in slot 4 and object 11 in slot 16.
+ *
+ * The display list at $067C is not usable either: it is rebuilt every frame
+ * and by the time the compositor runs it holds only the last frame's
+ * additions -- measured at frames 1761-1763 of the test-1 capture it read
+ * "0 1" and "0 1 5" against a picture the OAM shows twenty-odd sprites for.
+ *
+ * An object the machine is not drawing at all -- one it has parked off its
+ * display list, or one whose every sprite it culled -- has no slot, and it
+ * is painted first: it goes behind everything the game IS drawing.
+ */
+/* THE GAME'S OWN EMISSION ORDER, which is its depth order.
+ *
+ * The game sorts its display list ($E32D appends the objects, $8040 sorts
+ * them by the sort key) and emits each object's sprites as it reaches it, so
+ * the order the objects are EMITTED in is the order their sprites land in
+ * OAM -- and the sprites lower in the OAM are the ones drawn above. The
+ * margin paints into a canvas where the last one painted is on top, so it
+ * walks that order as it is.
+ *
+ * THE STRIP WALK IS THE SOURCE, because it covers the objects the machine is
+ * NOT drawing. The capture hook at $8483 fires once per sprite inside the
+ * walk, so the first capture of each object records where it sits in the
+ * order. The solo emitters ($8302) are a different pass and are not in it.
+ *
+ * The OAM is the same order, but only for the objects the machine actually
+ * drew: an object the game culled has no slot at all, and two of those
+ * overlapping in the right margin come out in an arbitrary order (measured on
+ * the test-1 capture at frame 1770, where the far-right pair swaps).
+ *
+ * The display list at $067C is not usable: it is rebuilt every frame and by
+ * the time the compositor runs it holds only the last frame's additions --
+ * measured at frames 1761-1763 of the test-1 capture it read "0 1" and
+ * "0 1 5" against a picture the OAM shows twenty-odd sprites for.
+ */
+/* THE ROW AN OBJECT IS SORTED BY: its topmost part, on the previous frame's
+ * list (the one the picture was rendered from). See sdb_margin_draw_order. */
+static int sdb_margin_sort_row(const SdbMarginObj *ob)
+{
+    int row = 1 << 20;
+    for (int i = 0; i < ob->n; i++) {
+        const SdbMargin *m0 = &ob->parts[i];
+        if (!m0->p_have) continue;
+        if (m0->p_y < row) row = m0->p_y;
+    }
+    return row == (1 << 20) ? -1 : row;
+}
+
+/* THE DEPTH ORDER, AND IT IS BY SCREEN ROW: TOP TO BOTTOM.
+ *
+ * The court is drawn in perspective, so the character FURTHER UP the screen is
+ * the one BEHIND, and the one further down is in front. The margin has to
+ * reproduce that: it paints into a canvas where the last one painted is on
+ * top, so it paints the objects from the TOP of the screen to the BOTTOM and
+ * the lowest one wins.
+ *
+ * MEASURED on the test-1 capture, frames 1762-1766: objects 9 and 11 overlap
+ * in the revealed band on the left of the court. Object 11's legs (rows
+ * 152-160) came out OVER object 9's face (rows 144-151), and object 9 is the
+ * one UNDER him -- so the character lower down the screen was behind, and the
+ * legs of the character above were drawn across his face.
+ *
+ * The order is taken from the objects' own rows, not from the OAM and not
+ * from the order the game emitted them in: the game's list is sorted by its
+ * own key (the team/id byte), not by the row, so the emission order puts the
+ * two the other way round. The OAM cannot answer it either for the objects
+ * the machine is not drawing at all -- an object the game culled has no slot
+ * -- and two of those overlapping in the right margin come out in an
+ * arbitrary order (measured at frame 1770, where the far-right pair swaps).
+ *
+ * The emission order is the tie-break: two characters standing on the same
+ * row are ordered by the game, and the game's order is the emission order.
+ */
+static int sdb_margin_draw_order(int *order)
+{
+    /* Each object's TOP row -- the head, which is the highest part it has --
+     * and where it sits in the game's own emission order, which breaks the ties
+     * between two characters standing on the same row. */
+    int row[SDB_MARGIN_OBJECTS];
+    int emit[SDB_MARGIN_OBJECTS];
+    for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+        row[o] = sdb_margin_sort_row(&s_margin_obj[o]);
+        emit[o] = 1 << 20;
+    }
+    for (int i = 0; i < s_margin_emit_prev_n; i++) {
+        int o = s_margin_emit_prev[i];
+        if (o >= 0 && o < SDB_MARGIN_OBJECTS && emit[o] > i) emit[o] = i;
+    }
+    /* TOP TO BOTTOM: the highest object first, so the lowest is painted last
+     * and ends up in front. */
+    int n = 0;
+    int done[SDB_MARGIN_OBJECTS];
+    for (int i = 0; i < SDB_MARGIN_OBJECTS; i++) done[i] = 0;
+    for (int step = 0; step < SDB_MARGIN_OBJECTS; step++) {
+        int best = -1;
+        for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+            if (done[o]) continue;
+            if (best < 0) { best = o; continue; }
+            /* Lower row first; the game's own order breaks the tie. */
+            if (row[o] < row[best] ||
+                (row[o] == row[best] && emit[o] < emit[best]))
+                best = o;
+        }
+        if (best < 0) break;
+        done[best] = 1;
+        order[n++] = best;
+    }
+    return n;
+}
+
 static void sdb_ws_prune_margin(void)
 {
     for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
@@ -2235,9 +2578,18 @@ static void sdb_ws_prune_margin(void)
         (void)corr;
         int keep = 0;
         for (int i = 0; i < ob->n; i++) {
-            const SdbMargin *m = &ob->parts[i];
+            const SdbMargin *m0 = &ob->parts[i];
+            /* THE PREVIOUS FRAME'S VALUES: the list the picture was rendered
+             * from, so "did the machine paint this sprite?" is asked about the
+             * sprite the machine actually painted. See sdb_margin_prev --
+             * asking it about the NEXT frame's list is what retired a part the
+             * machine was not holding and lost a body row (frame 589 of the
+             * test-1 capture). */
+            if (!m0->p_have) { ob->parts[keep++] = *m0; continue; }
+            SdbMargin mm = sdb_margin_prev(m0);
+            const SdbMargin *m = &mm;
             /* The game has not claimed it, so it is ours to draw. */
-            if (!m->own) { ob->parts[keep++] = *m; continue; }
+            if (!m->own) { ob->parts[keep++] = *m0; continue; }
             /* Claimed, and still waiting for the machine's picture: the prune
              * has to come back for it. */
             pending = 1;
@@ -2344,9 +2696,9 @@ static void sdb_ws_prune_margin(void)
              * unconfirmed ones. */
             if (owed && m->own) {
                 if (++ob->parts[i].stale < SDB_MARGIN_CLAIM_STALE)
-                    ob->parts[keep++] = *m;
+                    ob->parts[keep++] = *m0;
             } else if (owed) {
-                ob->parts[keep++] = *m;
+                ob->parts[keep++] = *m0;
             }
         }
         if (keep != ob->n && SDB_CAP_TRACE)
@@ -2407,7 +2759,11 @@ static int sdb_ws_margin_pass(uint32_t *canvas, int cw)
      * the hardware is painting nothing. See the blit site for the measurement. */
     if (sdb_page_clear()) return 0;
     int drawn = 0;
-    for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+    /* The game's depth order, not the slot order -- see sdb_margin_draw_order. */
+    int order[SDB_MARGIN_OBJECTS];
+    int nord = sdb_margin_draw_order(order);
+    for (int oi = 0; oi < nord; oi++) {
+        int o = order[oi];
         SdbMarginObj *ob = &s_margin_obj[o];
         if (!ob->n) continue;
         uint16_t rec = (uint16_t)(SDB_REC_BASE + SDB_REC_STRIDE * o);
@@ -2421,7 +2777,7 @@ static int sdb_ws_margin_pass(uint32_t *canvas, int cw)
          * same ghost. The hidden rule is per object; the non-hidden one is
          * GLOBAL silence now -- see the long note at the compositor's copy. */
         int hidden = (cyc_mod_peek(rec) & SDB_STATE_MASK) == SDB_STATE_HIDE;
-        if ((hidden && s_frame - ob->seen > SDB_MARGIN_HIDDEN_STALE)
+        if ((hidden && ob->hide_run > SDB_MARGIN_HIDDEN_STALE)
             || (!hidden && s_frame - s_margin_last_cap > SDB_MARGIN_STALE)) {
             s_margin_stale++;
             if (SDB_CAP_TRACE)
@@ -2433,8 +2789,11 @@ static int sdb_ws_margin_pass(uint32_t *canvas, int cw)
         int row_corr = 0;
         int corr = sdb_object_delta(ob, &row_corr);
         for (int i = 0; i < ob->n; i++) {
-            const SdbMargin *m = &ob->parts[i];
-            SdbMargin pm = *m;
+            const SdbMargin *m0 = &ob->parts[i];
+            /* The previous frame's values -- see sdb_margin_prev. */
+            if (!m0->p_have) continue;
+            SdbMargin pm = sdb_margin_prev(m0);
+            const SdbMargin *m = &pm;
             pm.y = (int16_t)(m->y + row_corr);
             m = &pm;
             int prow = m->y < 0 ? 0 : (m->y >= 240 ? 239 : m->y);
@@ -2840,7 +3199,12 @@ static void sdb_json_margin(int x0, int width, long diff, int n)
     fprintf(stderr, "{\"k\":\"m\",\"f\":%ld,\"x0\":%d,\"cw\":%d,\"diff\":%ld,\"n\":%d,\"obj\":[",
             s_frame, x0, width, diff, n);
     int first = 0;
-    for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+    /* The game's depth order, so the reporter lists the objects in the order
+     * the draw site paints them. See sdb_margin_draw_order. */
+    int order[SDB_MARGIN_OBJECTS];
+    int nord = sdb_margin_draw_order(order);
+    for (int oi = 0; oi < nord; oi++) {
+        int o = order[oi];
         SdbMarginObj *ob = &s_margin_obj[o];
         if (!ob->n) continue;
         uint16_t rec = (uint16_t)(SDB_REC_BASE + SDB_REC_STRIDE * o);
@@ -2885,7 +3249,11 @@ static void sdb_json_margin(int x0, int width, long diff, int n)
         int keep = s_ws_reveal ? SDB_WS_CLIP : 0;
         (void)keep;
         for (int i = 0; i < ob->n; i++) {
-            const SdbMargin *m = &ob->parts[i];
+            const SdbMargin *m0 = &ob->parts[i];
+            /* The previous frame's values -- see sdb_margin_prev. */
+            if (!m0->p_have) continue;
+            SdbMargin mm = sdb_margin_prev(m0);
+            const SdbMargin *m = &mm;
             int my = m->y + row_corr;
             int prow = my < 0 ? 0 : (my >= 240 ? 239 : my);
             int scroll = sdb_margin_scroll_for(prow); /* sprites are placed from the camera, not the row: FIX D */
@@ -2972,6 +3340,39 @@ static void sdb_frame_begin(void *ctx)
                     cyc_render_line_scroll_x(47), lo, hi);
         }
     }
+    /* The hidden run of every object, measured on the record the game last
+     * wrote. See sdb_margin_hidden_runs for why the length of the hide and
+     * not the silence around it is what retires an object. */
+    if (s_margin_on) sdb_margin_hidden_runs();
+    /* The emission order is per frame: the game walks its display list afresh
+     * every frame, and that walk is the depth order. The previous frame's is
+     * the one the picture was rendered from, so it is the one that is kept. */
+    memcpy(s_margin_emit_prev, s_margin_emit, sizeof s_margin_emit);
+    s_margin_emit_prev_n = s_margin_emit_n;
+    s_margin_emit_n = 0;
+    /* THE ONE-FRAME DELAY.
+     *
+     * Every part's current values become its previous ones, so the draw sites
+     * paint the sprite list the PICTURE was rendered from rather than the one
+     * the game is building now. See SdbMargin's note: the capture at frame N
+     * is frame N+1's list, and painting it into frame N's picture put the
+     * margin's copy of a sprite one camera step away from the machine's copy
+     * of the same sprite -- a doubled character at frame 453 and a missing
+     * body row at frame 589 of the test-1 capture. */
+    for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+        SdbMarginObj *ob = &s_margin_obj[o];
+        for (int i = 0; i < ob->n; i++) {
+            SdbMargin *m = &ob->parts[i];
+            m->p_dx = m->dx;
+            m->p_rec_x = m->rec_x;
+            m->p_oam_x = m->oam_x;
+            m->p_y = m->y;
+            m->p_tile = m->tile;
+            m->p_attr = m->attr;
+            m->p_own = m->own;
+            m->p_have = 1;
+        }
+    }
     s_frame++;
     s_cap_run = s_captured ? s_cap_run + 1 : 0;
     s_captured = 0;
@@ -3041,6 +3442,10 @@ static void sdb_power_on(void *ctx)
     {
         const char *p = getenv("SDB_TRACE_PARTS");
         s_trace_parts = p && p[0] == '1';
+    }
+    {
+        const char *o = getenv("SDB_TRACE_OAM");
+        s_trace_oam = o && o[0] == '1';
     }
     const char *c = getenv("SDB_TRACE_CAPTURES");
     if (c && c[0]) {
@@ -4183,12 +4588,18 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
         int page_clear = sdb_page_clear();
         if (SDB_CAP_TRACE && s_trace_parts)
             fprintf(stderr, "sdbg f=%ld pc=%d\n", s_frame, page_clear);
-        for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+        /* The game's depth order, not the slot order -- see
+         * sdb_margin_draw_order. */
+        int order[SDB_MARGIN_OBJECTS];
+        int nord = sdb_margin_draw_order(order);
+        for (int oi = 0; oi < nord; oi++) {
+            int o = order[oi];
             SdbMarginObj *ob = &s_margin_obj[o];
             if (!ob->n) continue;
             uint16_t rec = (uint16_t)(SDB_REC_BASE + SDB_REC_STRIDE * o);
             if (SDB_CAP_TRACE)
-                fprintf(stderr, " [o%dn=%d id=%02X/%02X rec=%02X/%02X/%02X/%02X]", o, ob->n,
+                fprintf(stderr, " [o%dn=%d r=%d id=%02X/%02X rec=%02X/%02X/%02X/%02X]",
+                        o, ob->n, sdb_margin_sort_row(ob),
                         ob->id0, ob->id1, cyc_mod_peek(rec),
                         cyc_mod_peek((uint16_t)(rec + 1)),
                         cyc_mod_peek((uint16_t)(rec + 2)),
@@ -4288,7 +4699,7 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
              * captured (s_margin_last_cap); a live match resets it every few
              * frames and parks this one keeps drawing, a menu answers
              * "nobody" and everything non-hidden falls to the same 240. */
-            if ((hidden && s_frame - ob->seen > SDB_MARGIN_HIDDEN_STALE)
+            if ((hidden && ob->hide_run > SDB_MARGIN_HIDDEN_STALE)
                 || (!hidden && s_frame - s_margin_last_cap > SDB_MARGIN_STALE)) {
                 s_margin_stale++;
                 if (SDB_CAP_TRACE)
@@ -4309,13 +4720,20 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
             if (row_corr && SDB_CAP_TRACE)
                 fprintf(stderr, " [corry%+d]", row_corr);
             for (int i = 0; i < ob->n; i++) {
-                const SdbMargin *m = &ob->parts[i];
+                const SdbMargin *m0 = &ob->parts[i];
+                /* THE PREVIOUS FRAME'S VALUES: the sprite list the picture was
+                 * rendered from. See sdb_margin_prev -- the capture at this
+                 * frame is the NEXT frame's list, and painting that into this
+                 * frame's picture put the margin's copy of a sprite a camera
+                 * step away from the machine's copy of it. */
+                if (!m0->p_have) continue;
+                SdbMargin pm = sdb_margin_prev(m0);
+                const SdbMargin *m = &pm;
                 /* The row, corrected like the anchor. See sdb_object_delta: the
                  * machine's copy of this sprite sits N rows from the captured
                  * one (vertical leapfrog, same staleness class as the columns),
                  * and painting the captured row puts a 1-2px doubled edge on a
                  * sprite the machine is drawing right beside it. */
-                SdbMargin pm = *m;
                 pm.y = (int16_t)(m->y + row_corr);
                 m = &pm;
                 /* Current screen column: the record's world column plus this
@@ -4624,6 +5042,14 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
         s_margin_count = n;
         if (SDB_CAP_TRACE)
             fprintf(stderr, " n=%d\n", n);
+        /* The order the game emitted its objects in, which is the depth order
+         * the margin paints them in. See sdb_margin_draw_order. */
+        if (SDB_CAP_TRACE) {
+            fprintf(stderr, "emit:");
+            for (int i = 0; i < s_margin_emit_prev_n; i++)
+                fprintf(stderr, " %d", (int)s_margin_emit_prev[i]);
+            fprintf(stderr, "\n");
+        }
         if (n > s_margin_peak) s_margin_peak = n;
         if (SDB_CAP_TRACE) {
             const uint8_t *oam = cyc_render_oam();
@@ -4633,6 +5059,18 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
                 fprintf(stderr, " [%d:y%d,$%02X,$%02X,x%d]", j, oam[j * 4], oam[j * 4 + 1],
                         oam[j * 4 + 2], oam[j * 4 + 3]);
             }
+            fprintf(stderr, "\n");
+        }
+        /* EVERY OAM SLOT, for the frames where the margin's parts and the
+         * machine's own sprites have to be compared column by column. The band
+         * line above only shows the eight columns the PPU clips, which is
+         * exactly where the two copies of a character meet. */
+        if (SDB_TRACE_OAM) {
+            const uint8_t *oam = cyc_render_oam();
+            fprintf(stderr, "oam:");
+            for (int j = 0; j < 64; j++)
+                fprintf(stderr, " [%d:y%d,t%02X,a%02X,x%d]", j, oam[j * 4], oam[j * 4 + 1],
+                        oam[j * 4 + 2], oam[j * 4 + 3]);
             fprintf(stderr, "\n");
         }
         /* The per-frame margin line lives HERE, not in the frame-begin hook:
