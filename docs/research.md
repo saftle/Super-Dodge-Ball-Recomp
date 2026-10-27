@@ -2764,7 +2764,7 @@ count before believing a zero.
 **A fifth shipped, for the MARGIN half, and it is the one the menu needed.** See
 "The margin's menu ghost" below.
 
-Found by playing, twice. From two captures in `tmp/`: the
+Found by playing, twice. The GAME MODE menu ends with an 8-sprite character in OAM slots 1-8; the next screen
 GAME MODE menu ends with an 8-sprite character in OAM slots 1-8; the next screen
 retires it by writing `y=$F0` over the y byte and leaves tile/attr/x intact; the
 game then emits nothing for 14 frames. `s_build_count` is deliberately never reset
@@ -6039,3 +6039,108 @@ The machine's own 256 columns are still untouched — `native_cols.py` reports 0
 pixels inside the run and 0 failures — and the duplicated-part audit still
 passes. The margin's capture and off-edge counts are unchanged, so the guest
 never saw any of it.
+
+## 40. The win transition: a tile index is only art together with its CHR bank
+
+**The symptom** (a played windowed session at 16:9, all three mods, the game's
+win sequence): from frame 1507 the three characters parked off the right edge
+paint as scattered meaningless debris, and the ball region garbles for a few
+frames. The user asked for the trio to "play the same animations as the
+characters on the left (if that is possible) or not be shown at all".
+
+**The root cause was in OUR caches, not the guest.** Both presentation layers
+hold a tile INDEX across frames — the margin's parts for parked objects
+(the Bean Ball lesson: they survive long past the object) and the flicker
+mod's published list (one build behind by construction). An index is only a
+tile together with the CHR bank the mapper had when it was captured: the blits
+resolve indices against the LIVE CHR through `cyc_render_chr` at draw time.
+MMC1 is free to remap CHR, and the win transition does: measured at
+present time (the compositor margin pass), the whole-window CHR hash moves
+seven times in 2300 frames — **109–156** (title/team-select), **1507** (the
+transition: sample `$00C0` `$20`→`$FF`, `$0A50` `$C0`→`$FF`), **1869–74**,
+**2222–30**. The roster also changes wholesale at 1508, and objects 6/7/8 are
+never emitted again — their parts keep indices from a bank the machine no
+longer means.
+
+**One trap that cost the first build: SAMPLE ONCE PER FRAME, AT A FIXED
+PHASE.** The first implementation sampled the fingerprint at every capture
+and every draw-site read, and measured an epoch a frame — 19 changes over a
+600-frame stock sweep, nothing after 51 but the fixes presented as churning.
+Mid-frame the mapper is mid-juggle: an emit-site sample and a present-time
+sample in the same frame see different states. `sdb_chr_sample()` is now
+called exactly once, from `sdb_frame_begin` before the guest runs — the
+settled end-of-previous-frame state, which is what "the context the picture
+is rendered under" means — and everything else reads the counter. It then
+stays silent through **2950 frames of all four stadium vectors** and lands
+inside each of the seven measured windows on the played session.
+
+**The mechanism** (`src/sdb_host_extras.c`): `SdbSprite.epoch` /
+`SdbMargin.epoch`/`p_epoch`, stamped from the counter at every capture and at
+the frame-begin copy (p_epoch pairs with p_tile as epoch pairs with tile).
+Consumers refuse an old-epoch capture at every site its tile is consumed —
+one predicate per site, and **the JSON reporter gets the same guard**, since
+it mirrors the draw site: frame-begin retirement (parts leave the store),
+the compositor margin loop, `sdb_ws_margin_pass`, the prune, and the
+published-list filter in `sdb_present_base`. The refusal line is traced
+(`sdbE f= …`), refused list entries and part retirements are counted by
+frames in the trace and only two totals go to the exit summary.
+
+**The flush half is as load-bearing as the filter.** When the epoch moves,
+the frame-begin copy retires every part stamped under the dead context, so
+the prune, the reconcile vote and the ownership map never again ask questions
+of indices that no longer mean anything. A fresh capture re-stamps and the
+part comes back within its emitter's build cadence — the re-emitted objects
+0/1/2 need one build.
+
+**The all-dropped fallback is not a nicety.** At 1870–71 the guest re-emits
+its whole list on the new bank, so every published entry is refused: replacing
+the native 256 with an empty sprite layer would have punched every sprite out
+of the picture, and returning an all-background picture in stock width would
+have blanked the screen at a menu. `sdb_present_base` instead stands the MOD's
+layer down (`count = 0, redraw = 0`) and presents the machine's own picture —
+the engine buffer in stock width, the compositor's output on a wide canvas,
+whose native 256 hold the machine's sprites by contract. Two frames, then the
+mod comes back whole.
+
+**What the machine does at the switch is authentic and is left alone.** For a
+frame or two its own OAM still holds old-bank indices, so its own picture
+garbles transiently at 1507–08 — that is the guest's behaviour, and the
+compositor must reproduce it faithfully. The guards below the machine's own
+layer decline to ADD a stale copy of it.
+
+### 40.1 The acceptance gates
+
+- **Guest untouched**: `--frame-log` byte-identical pre/post on `sdb_sweep`
+  (1200 frames) and `sdb_throw` (3000 frames, the 381,900,012-byte log), at
+  an unchanged cycle count to the digit, with the three mods enabled
+  (`captured`/`off-edge` also identical on the played windowed replay).
+- **Windowed A/B**: two windowed replays of the same schedule with the recipe
+  in `tas/vectors/sdb_win.input`'s header — one on the build before the fix
+  (checkout its parent revision for a re-run after commit), one after —
+  compared frame by frame over the presented PNGs. 1669 of 2300 frames
+  byte-identical; every difference is one of — 4 px of the HUD
+  corner at 158–161; the parked trio's garbled debris (643 px steady, margin
+  columns 302–416) from 1508, gone; the 1870–71 whole-list refuse showing the
+  machine's own picture for two frames; 276 px at the margin's far edge after
+  the 2225 change. Nothing near the left characters, the seam or the composited
+  background moved. Two post-fix replays of the recipe are byte-identical to
+  each other over all 2301 PNGs, and reproduce the exit counters to the digit
+  — but only at the pinned capture resolution: unpinned (fullscreen scale)
+  the pacing loop presents 1225 of the 2256 composed frames and every
+  counter halves with them, which is the known `--present-out` trap, not a
+  property of the fix.
+- **Counters**: `drawn` down 79921 → 57137 — exactly the garbled parts the
+  fix stops painting; `peak 72`, `backstop 0` unchanged; the page-clear
+  withholding drops 8253 → 3021 for the same reason (those entries now die at
+  the epoch filter first: 5337 refused ≈ the 5316 the page-clear gate used to
+  withhold).
+
+**What the user gets** matches their second preference: the trio is not shown
+at all during the sequence. "The same animations as the left characters" is
+not possible — the guest never emits the trio again, so there are no frames
+of anything left to draw; drawing anything else would be inventing the
+sequence. A frozen last frame (resolve the captured indices against a cached
+copy of the old bank's bytes) was considered and is not implemented: it adds
+a CHR snapshot cache for a cosmetic-first impression that only changes how
+long a dead sprite lingers.
+

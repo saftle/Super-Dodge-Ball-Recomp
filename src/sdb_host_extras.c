@@ -135,7 +135,7 @@
  * watch the cursor step through a list. SDB_TRACE=1 alone gives the per-frame
  * summary, which is what usually localises a problem. */
 
-typedef struct { uint8_t y, tile, attr, x; } SdbSprite;
+typedef struct { uint8_t y, tile, attr, x; uint16_t epoch; } SdbSprite;
 
 /* ------------------------------------------------------------------ *
  * 1b. Margin sprites: the 16-bit positions the game computes and throws away
@@ -244,6 +244,32 @@ typedef struct {
                          * painted a CLAIMED part's cell. See
                          * SDB_MARGIN_CLAIM_STALE. */
 
+    /* THE CHR CONTEXT THE TILE INDEX MEANS.
+     *
+     * A captured part stores the game's TILE INDEX, and the index is only a
+     * tile together with the CHR bank the game had mapped when the part was
+     * captured: the blits resolve indices against the LIVE CHR at draw time.
+     * MMC1 can remap CHR at any moment, and the win transition does: measured
+     * on the played 16:9 session, the guest switched CHR bank at frame 1507 --
+     * chr at $00C0 went $20 -> $FF and at $0A50 $C0 -> $FF, the whole-window
+     * hash moved, and the three characters the game had parked on the right
+     * edge (objects 6, 7 and 8, never re-emitted again) were drawn from their
+     * old indices against the new bank: garbled art where the players were.
+     *
+     * The epoch is a small counter stamped at every capture and at every
+     * draw-site read below, advanced exactly once per CHR-context change --
+     * detected by fingerprinting the live CHR (sdb_chr_epoch). A part whose
+     * capture epoch is not the current one holds indices the current bank
+     * does not mean, and every consumer of `tile`/`p_tile` declines it. The
+     * game re-stamps on its next emission, so a live object comes back on the
+     * next build with fresh indices; an object the game has stopped emitting
+     * (the parked trio) simply stops being drawn, which is the same answer
+     * the game's own cull gives at the moment the transition moves the court.
+     *
+     * `p_epoch` pairs with `p_tile` exactly as `epoch` pairs with `tile`: the
+     * one-frame-delay copy at sdb_frame_begin. */
+    uint16_t epoch;
+
     /* THE PREVIOUS FRAME'S VALUES OF ALL OF THAT.
      *
      * THE MARGIN'S CAPTURE IS ONE FRAME AHEAD OF THE PICTURE, AND THAT IS
@@ -294,6 +320,8 @@ typedef struct {
     uint8_t p_attr;
     uint8_t p_own;
     uint8_t p_have;
+    /* The CHR context `p_tile` was captured under. See SdbMargin.epoch. */
+    uint16_t p_epoch;
 } SdbMargin;
 
 /* The two emitter sites, which cull identically but store their tile and
@@ -831,6 +859,93 @@ static void sdb_ws_build_owner(const uint32_t *native)
  * 1. Capture
  * ------------------------------------------------------------------ */
 
+/* THE CHR CONTEXT, DETECTED, NOT GUESSED.
+ *
+ * Every mod-captured sprite stores a TILE INDEX, and an index is only art
+ * together with the CHR bank it was captured under. Both presentation layers
+ * hold captures across frames -- the flicker mod's published list is one
+ * build behind by construction, and a margin part is carried until the game
+ * re-emits the object -- so the mapper can remap CHR under them.
+ *
+ * MEASURED, the win transition: the played 16:9 session switches CHR bank at
+ * frame 1507 (sample $00C0 goes $20 -> $FF, $0A50 goes $C0 -> $FF), the
+ * roster changes wholesale at 1508, and the three characters the game parked
+ * off the right edge are destroyed: their stored indices mean different tiles
+ * under the new bank, and both layers garble -- the margin at objects 6/7/8,
+ * the published list in the ball region.
+ *
+ * The answer is a fingerprint of the live CHR, sampled through the same
+ * read the blits themselves use (64 `cyc_render_chr` spans over the pattern
+ * tables) and compared against the previous sample: one change is one epoch.
+ * It costs 64 cheap reads per call and it cannot be wrong about the thing
+ * that matters, because it samples exactly the state `cyc_render_chr`
+ * resolves against. A part stamped with an old epoch holds indices the
+ * current bank does not mean and is refused wherever its tile is consumed;
+ * a part the game re-emits is re-stamped and comes back whole.
+ *
+ * SAMPLED ONCE, AT A FIXED PHASE. The first version sampled at every capture
+ * and every draw-site read and measured as an epoch a frame: mid-frame the
+ * mapper is mid-juggle, and an emit-site sample and a present-time sample in
+ * the same frame see different states (epoch 17 by frame 50, handfuls of
+ * phantom switches over 1200 stock sweep frames whose settled-state hash
+ * moves 7 times in 2300). One sample per frame, taken by sdb_frame_begin
+ * before the guest runs -- a stable, settled end-of-previous-frame state --
+ * is what "the CHR context the picture is rendered under" means. Consumers
+ * inside the frame read the counter, never re-sample. */
+static uint64_t s_chr_fp;
+static uint16_t s_chr_epoch;
+
+/* The frame at which the current CHR context took effect. Set by
+ * sdb_chr_sample when the fingerprint changes; read by the capture site.
+ *
+ * THE EPOCH IS NOT ENOUGH ON ITS OWN. The epoch is a counter stamped at every
+ * capture and advanced at every switch, and the frame-begin pass retires a part
+ * whose stamp is stale -- which catches the parked trio, captured BEFORE the
+ * switch and therefore carrying the old counter. The converse is not caught:
+ * an object captured AFTER the switch is stamped with the NEW counter while
+ * its OAM tiles are still the residue of an emission the game has not repeated
+ * on the new bank. Measured on the 909-frame testing capture: at the win
+ * transition the CHR context changes at frame 735, object 12's record is $20
+ * (hidden), it was last emitted at 488, and its re-capture at 736 drew a grey
+ * blob in the far-right margin (canvas columns 397-405) for 16 frames before
+ * the hidden-stale rule fired -- the same parked-player garble as objects
+ * 6/7/8, which the epoch check caught because they were captured before it.
+ *
+ * So a tile index is only trustworthy if the object was last emitted BEFORE the
+ * switch AND is not currently hidden: a hidden object the game has not walked
+ * since the bank moved holds OAM residue, and capturing it re-introduces the
+ * garbage the switch was supposed to clear. An object the game re-emits on the
+ * new bank updates `seen` and comes back with fresh indices. */
+static long s_chr_switch_frame = -1;
+
+/* The once-per-frame probe. sdb_frame_begin calls it; nothing else does. */
+static void sdb_chr_sample(void)
+{
+    unsigned long h = 0;
+    for (int i = 0; i < 64; i++)
+        h = h * 31u + cyc_render_chr((uint16_t)(i * 0x80));
+    if (h != s_chr_fp) {
+        if (s_chr_epoch != 0xFFFF) {
+            s_chr_epoch++;
+            s_chr_switch_frame = s_frame;
+            fprintf(stderr, "sdbE f=%ld CHR context changed -> epoch=%u\n",
+                    s_frame, (unsigned)s_chr_epoch);
+        }
+        s_chr_fp = h;
+    }
+}
+
+/* The counter, frame-stable. Capture and draw sites read this. */
+static uint16_t sdb_chr_epoch(void)
+{
+    return s_chr_epoch;
+}
+
+/* The published list as it will be presented this frame, filtered to the
+ * current CHR epoch: see sdb_present_base. */
+static SdbSprite s_pub[SDB_MAX_SPRITES];
+static long s_chr_list_dropped;        /* entries refused at present, cumulative */
+
 /* A finished list is published to `done`, which is what the first frame of the
  * next build presents while the new one is still half-assembled. */
 static void sdb_publish(void)
@@ -851,6 +966,7 @@ static void sdb_take(uint16_t at)
         s->tile = cyc_mod_peek((uint16_t)(at + 1));
         s->attr = cyc_mod_peek((uint16_t)(at + 2));
         s->x    = cyc_mod_peek((uint16_t)(at + 3));
+        s->epoch = sdb_chr_epoch();
         if (s_build_count > s_build_peak) s_build_peak = s_build_count;
         s_cap_total++;
     } else {
@@ -1301,6 +1417,43 @@ static int sdb_margin_capture(uint16_t addr)
      * over 3000 frames of an ordinary match. The `sdbp` line prints ahead of all
      * of these branches, so the emission-gap measurement taken from it was the
      * true one all along; only the field the code kept was wrong. */
+    /* A tile index is only trustworthy if the object was last emitted BEFORE
+     * the CHR context last changed AND is not currently hidden. The epoch
+     * counter catches a part captured BEFORE the switch (old stamp); it does
+     * not catch one captured AFTER it (new stamp, stale OAM). Measured on the
+     * 909-frame testing capture: at the win transition the context changes at
+     * 735, object 12's record is $20, it was last emitted at 488, and its
+     * re-capture at 736 drew a grey blob in the far-right margin for 16 frames
+     * before the hidden-stale rule fired -- the same parked-player garble as
+     * objects 6/7/8, which the epoch check caught because they were captured
+     * before it. A hidden object the game has not walked since the bank moved
+     * holds OAM residue, and capturing it re-introduces the garbage. An object
+     * the game re-emits on the new bank updates `seen` and comes back with
+     * fresh indices. `last_seen` is read BEFORE this frame's stamp, so it is
+     * the emission the residue is from. */
+    if (s_chr_switch_frame >= 0
+        && s_margin_cur_obj >= 0 && s_margin_cur_obj < SDB_MARGIN_OBJECTS) {
+        SdbMarginObj *ob = &s_margin_obj[s_margin_cur_obj];
+        uint8_t r0 = cyc_mod_peek(s_margin_rec);
+        /* Emitted before the switch, silent since, and hidden now: its OAM is
+         * residue from the old bank. `seen > 0` is what separates this from the
+         * boot switches (f=0-96), where an object has simply never been emitted
+         * yet and there is no residue to re-capture -- guarding on the switch
+         * frame alone suppressed 713 captures there and moved the counters.
+         * The stale window is the same one the draw site retires with. */
+        if (ob->seen > 0 && ob->seen < s_chr_switch_frame
+            && (s_frame - ob->seen) > SDB_MARGIN_HIDDEN_STALE
+            && (r0 & SDB_STATE_MASK) == SDB_STATE_HIDE) {
+            if (SDB_CAP_TRACE)
+                fprintf(stderr, "sdbE f=%ld obj %d not captured: last emitted "
+                                "at %ld, before the CHR switch at %ld, and "
+                                "hidden ($43=%02X) -- OAM residue under the new "
+                                "bank\n",
+                        s_frame, s_margin_cur_obj, ob->seen,
+                        s_chr_switch_frame, r0);
+            return 0;
+        }
+    }
     if (s_margin_cur_obj >= 0 && s_margin_cur_obj < SDB_MARGIN_OBJECTS)
         s_margin_obj[s_margin_cur_obj].seen = s_frame;
     /* THE STRIP-WALK ORDER: the order the game EMITS the objects' sprites in,
@@ -1549,6 +1702,7 @@ static int sdb_margin_capture(uint16_t addr)
                     m->y = (int16_t)(SDB_MARGIN_Y0 - y);
                     m->tile = cyc_mod_peek((uint16_t)(at + 1));
                     m->attr = cyc_mod_peek((uint16_t)(at + 2));
+                    m->epoch = sdb_chr_epoch();
                     break;
                 }
             if (SDB_TRACE_PARTS && s_margin_cur_obj >= 0) {
@@ -1627,6 +1781,7 @@ static int sdb_margin_capture(uint16_t addr)
                     m->y = (int16_t)frow;
                     m->tile = cyc_mod_peek((uint16_t)(at + 1));
                     m->attr = cyc_mod_peek((uint16_t)(at + 2));
+                    m->epoch = sdb_chr_epoch();
                     m->stale = 0;
                     o->claimed = 1;
                 }
@@ -1829,6 +1984,8 @@ static int sdb_margin_capture(uint16_t addr)
     m->y = row;
     m->tile = strip ? cyc_mod_peek((uint16_t)(at + 1)) : cyc_mod_peek(0x02);
     m->attr = strip ? cyc_mod_peek((uint16_t)(at + 2)) : cyc_mod_peek(0x03);
+    /* The CHR context this index means. See SdbMargin.epoch. */
+    m->epoch = sdb_chr_epoch();
 
     s_margin_captured = 1;
     s_margin_off_edge++;
@@ -2599,6 +2756,14 @@ static void sdb_ws_prune_margin(void)
              * asking it about the NEXT frame's list is what retired a part the
              * machine was not holding and lost a body row (frame 589 of the
              * test-1 capture). */
+            /* AND ITS CHR CONTEXT. A part the machine took over is retired by
+             * the ownership question below; a part captured under an older CHR
+             * context has no question left to ask -- its indices are dead and
+             * no bank the machine will map again makes them live. Retire it
+             * here too. Only a part the picture could have drawn: a fresh
+             * part (`p_have` 0) has not painted anything yet and its epoch is
+             * not in play. */
+            if (m0->p_have && m0->p_epoch != sdb_chr_epoch()) continue;
             if (!m0->p_have) { ob->parts[keep++] = *m0; continue; }
             SdbMargin mm = sdb_margin_prev(m0);
             const SdbMargin *m = &mm;
@@ -2806,6 +2971,9 @@ static int sdb_ws_margin_pass(uint32_t *canvas, int cw)
             const SdbMargin *m0 = &ob->parts[i];
             /* The previous frame's values -- see sdb_margin_prev. */
             if (!m0->p_have) continue;
+            /* The CHR epoch, as above: a part captured under an older bank
+             * holds indices the live bank does not mean. */
+            if (m0->p_epoch != sdb_chr_epoch()) continue;
             SdbMargin pm = sdb_margin_prev(m0);
             const SdbMargin *m = &pm;
             pm.y = (int16_t)(m->y + row_corr);
@@ -2885,6 +3053,53 @@ static const uint32_t *sdb_present_base(void *ctx, int *width, int *height)
     int stale = run == 1 && fresh && s_done_count;
     const SdbSprite *list = stale ? s_done : s_build;
     int count = stale ? s_done_count : s_build_count;
+
+    /* THE CHR EPOCH, ON THE PUBLISHED LIST.
+     *
+     * The published list is one build behind on purpose, and every entry was
+     * captured at an OAM-emit site stamped with the CHR context of that
+     * moment. Entries under an older epoch hold tile indices the live bank
+     * does not mean and would garble -- measured on the played 16:9 session,
+     * at frame 1509 the published list still held the old bank's ball tiles
+     * ($C4/$C6 pair) while live OAM had already moved to the new bank, and
+     * the ball region painted the old indices over the machine's own picture.
+     *
+     * Only stale entries are refused; whatever the guest captured on the
+     * current bank presents as usual, so the transition is the machine's own
+     * one-frame bank change and nothing more. The machine's own transient
+     * (its OAM still holds old-bank indices for a frame or two, and it paints
+     * them) is authentic guest behaviour and is left exactly as it is. */
+    {
+        uint16_t chr = sdb_chr_epoch();
+        int before = count;
+        int kept = 0;
+        for (int i = 0; i < count; i++) {
+            if (list[i].epoch == chr) {
+                s_pub[kept++] = list[i];
+            } else if (SDB_CAP_TRACE) {
+                fprintf(stderr, "sdbE f=%ld pub entry %d (t%02X y%d x%d) dropped: "
+                                "captured under CHR epoch %u, now %u\n",
+                        s_frame, i, list[i].tile, list[i].y, list[i].x,
+                        (unsigned)list[i].epoch, (unsigned)chr);
+            }
+        }
+        if (kept != before) s_chr_list_dropped += before - kept;
+        if (before && !kept) {
+            /* THE WHOLE LIST IS STALE: the machine is scrapping every sprite
+             * and re-emitting on the new bank. Replacing the native columns
+             * with an empty sprite layer would punch the sprites out of the
+             * picture for the rebuild's length, so stand the mod's own layer
+             * down for this frame and present the machine's picture instead.
+             * In stock width that is `NULL` (the engine buffer); on a wide
+             * canvas it is the compositor's output, whose native 256 hold the
+             * machine's own sprites by contract. */
+            count = 0;
+            redraw = 0;
+        } else {
+            list = s_pub;
+            count = kept;
+        }
+    }
 
     /* A cleared page means there is nothing to recover, so present nothing. See
      * sdb_page_clear. Counted per frame for the trace, because a rule that never
@@ -3266,6 +3481,12 @@ static void sdb_json_margin(int x0, int width, long diff, int n)
             const SdbMargin *m0 = &ob->parts[i];
             /* The previous frame's values -- see sdb_margin_prev. */
             if (!m0->p_have) continue;
+            /* Mirrors the draw site's CHR-epoch decline (see the compositor
+             * loop and sdb_ws_margin_pass): a part captured under an older
+             * bank is not drawn, and a 0/1 'not drawn' from here would
+             * otherwise read as an ownership decision the compositor never
+             * took. */
+            if (m0->p_epoch != sdb_chr_epoch()) continue;
             SdbMargin mm = sdb_margin_prev(m0);
             const SdbMargin *m = &mm;
             int my = m->y + row_corr;
@@ -3373,18 +3594,46 @@ static void sdb_frame_begin(void *ctx)
      * margin's copy of a sprite one camera step away from the machine's copy
      * of the same sprite -- a doubled character at frame 453 and a missing
      * body row at frame 589 of the test-1 capture. */
-    for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
-        SdbMarginObj *ob = &s_margin_obj[o];
-        for (int i = 0; i < ob->n; i++) {
-            SdbMargin *m = &ob->parts[i];
-            m->p_dx = m->dx;
-            m->p_rec_x = m->rec_x;
-            m->p_oam_x = m->oam_x;
-            m->p_y = m->y;
-            m->p_tile = m->tile;
-            m->p_attr = m->attr;
-            m->p_own = m->own;
-            m->p_have = 1;
+    /* AND THE CHR EPOCH. `p_epoch` is stamped from the capture that produced
+     * `p_tile` -- the capture-time context, not now -- and a part whose
+     * context is not the current one is retired outright, here, before any
+     * draw site can see it. The draw sites still decline an old part as a
+     * belt (see the loops), so a switch that lands between this pass and the
+     * present is still caught; the retirement is what keeps the store, the
+     * prune and the reconcile voting on parts that are still meaningful.
+     *
+     * A part the game has merely not re-emitted is gone the moment the bank
+     * moves: its indices are dead, and the transition itself is the roster
+     * change that re-emits the survivors on the new bank. */
+    {
+        /* The frame's own CHR probe: one sample, at this fixed phase, before
+         * the guest runs. See sdb_chr_sample. */
+        sdb_chr_sample();
+        uint16_t chr = sdb_chr_epoch();
+        for (int o = 0; o < SDB_MARGIN_OBJECTS; o++) {
+            SdbMarginObj *ob = &s_margin_obj[o];
+            int keep = 0;
+            for (int i = 0; i < ob->n; i++) {
+                SdbMargin *m = &ob->parts[i];
+                m->p_dx = m->dx;
+                m->p_rec_x = m->rec_x;
+                m->p_oam_x = m->oam_x;
+                m->p_y = m->y;
+                m->p_tile = m->tile;
+                m->p_attr = m->attr;
+                m->p_own = m->own;
+                m->p_have = 1;
+                m->p_epoch = m->epoch;
+                if (m->p_epoch == chr) {
+                    ob->parts[keep++] = *m;
+                } else if (SDB_CAP_TRACE) {
+                    fprintf(stderr, "sdbE f=%ld obj %d part $4D=%d/%s retired: "
+                                    "captured under CHR epoch %u, now %u\n",
+                            s_frame, o, (int)m->id, m->keyed ? "k" : "u",
+                            (unsigned)m->epoch, (unsigned)chr);
+                }
+            }
+            ob->n = keep;
         }
     }
     s_frame++;
@@ -4741,6 +4990,10 @@ static int sdb_ws_composite(uint32_t *out, int width, int height, int native_x0,
                  * frame's picture put the margin's copy of a sprite a camera
                  * step away from the machine's copy of it. */
                 if (!m0->p_have) continue;
+                /* A part captured under an older CHR context: its indices do
+                 * not mean what they meant, so do not resolve them. See
+                 * SdbMargin.epoch. */
+                if (m0->p_epoch != sdb_chr_epoch()) continue;
                 SdbMargin pm = sdb_margin_prev(m0);
                 const SdbMargin *m = &pm;
                 /* The row, corrected like the anchor. See sdb_object_delta: the
@@ -5316,6 +5569,14 @@ static void sdb_ws_report(void)
         fprintf(stderr, "flicker: %ld of %ld presented list entries withheld (the "
                         "game's OAM page was cleared)\n",
                 s_retired_total, s_retired_total + s_cap_total);
+    /* The same shape for the CHR-epoch filter: entries refused at present
+     * because the guest remapped CHR under them. Zero over a whole run is the
+     * expected reading (a bank the game leaves alone); a non-zero number is
+     * the transition this exists for. */
+    if (s_on && (s_chr_list_dropped || s_trace))
+        fprintf(stderr, "flicker: %ld published list entries refused under a "
+                        "changed CHR context (epoch %u)\n",
+                s_chr_list_dropped, (unsigned)s_chr_epoch);
     /* The same totals as a record, so a run's verdict is readable without
      * scraping prose. Printed whenever the JSON stream is on, not only under
      * SDB_TRACE: it is one line and it is the line that says whether the

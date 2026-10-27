@@ -1,0 +1,73 @@
+# Super Dodge Ball (USA) - recorded playthrough, 909 frames, 30 input steps.
+#
+# Written by `nes_game --record-input` from a windowed session. One
+# "<frame> <BUTTONS>" line per state change, absolute state, "-" is
+# release -- the same schedule format `--input` replays, where frame 0
+# is the first post-power frame. It records exactly the bytes the guest
+# read each frame, so the replay takes the same path.
+#
+# REPLAY IT (windowed only; the run is 909 frames, the last input step is
+# at 461 and the guest idles to 909):
+#
+#     sed -e 's/^WindowScale = .*/WindowScale = 1/' \\\n#         -e 's/^Fullscreen = .*/Fullscreen = 0/' \\\n#         -e 's/^VSync = .*/VSync = 0/' \\\n#         build-cycle/config.ini > tmp/sdb_margin/config.ini\n#     NESRECOMP_NO_LAUNCHER=1 SDB_TRACE=1 xvfb-run -a ./build-cycle/nes_game \\\n#         "roms/Super Dodge Ball (USA).nes" --config tmp/sdb_margin/config.ini \\\n#         --ram-init zeros --window-input tas/vectors/sdb_margin.input \\\n#         --frames 909 --widescreen 16:9 --camera locked --diorama 0 \\\n#         --ppu-overclock 262 --cheat "043B:00;0403:00;03CB:00" \\\n#         --present-out tmp/sdb_margin/w_ --present-every 1\n#
+# The game is random, so a replay without --ram-init zeros diverges and
+# this vector will not reproduce.
+#
+# HEADLESS replay of this vector is NOT faithful to the windowed recording
+# it came from (diverges at frame 4 on a different machine state). Analyse
+# the capture where it was made.
+#
+# WHAT THIS VECTOR IS FOR (research.md 40.2): the far-right parked-player
+# garble at frames 737-751 on the recording machine. The win transition
+# switches the MMC1 CHR bank at frame 735; object 12, a player parked at
+# the right edge (record byte 0 = $20, hidden), was last emitted at 488 and
+# re-captured at 736 with OAM tile bytes from the old bank. The CHR-epoch
+# check missed it because it was captured AFTER the switch and stamped with
+# the NEW epoch -- unlike objects 6/7/8, captured before it and caught -- so
+# the margin drew a grey blob at canvas columns 397-405 for 16 frames until
+# the hidden-stale rule fired at 752.
+#
+# THE FIX: a part is not captured when its object was last emitted before
+# the CHR switch, has been silent since SDB_MARGIN_HIDDEN_STALE frames, and
+# is currently hidden -- its OAM is residue under the new bank. See
+# `sdb_chr_switch_frame` in src/sdb_host_extras.c. A visible re-emission on
+# the new bank updates `seen` and comes back with fresh indices.
+#
+# REPRODUCIBILITY NOTE: this vector reproduces the blob only on the machine
+# it was recorded on -- its capture timing depends on that machine. A
+# windowed replay on another host does not capture object 12 at frame 736,
+# so the guard fires on none of its captures and the counters are unchanged
+# to the digit. The guard is verified by construction: inert where it does
+# not apply, and the parked trio (objects 6/7/8, captured before the switch)
+# remains caught by the epoch check on every machine.
+
+40 B
+46 -
+47 START
+51 -
+65 START
+71 -
+74 B
+82 -
+86 START
+93 -
+148 LEFT
+220 DOWN+LEFT
+235 LEFT
+259 DOWN+LEFT
+272 LEFT
+309 DOWN+LEFT
+312 LEFT
+346 -
+352 RIGHT
+355 -
+359 RIGHT
+390 B+RIGHT
+394 RIGHT
+397 B+RIGHT
+418 B
+429 B+DOWN
+437 B
+447 B+DOWN
+458 B
+461 -

@@ -181,6 +181,41 @@ Three options (setup.sh uses Option C by default):
 
 ## Known Issues (Current State)
 
+### The build's "Preloading mod packages" step recreates `build-cycle/mods` and wipes the player state
+
+**Every `cmake --build` re-copies the catalog beside the executable and the
+catalog arrives without a `state.toml`** — the window's feature selection is
+player state, not repo state, so a build leaves every feature off. Two runs
+here read "mod hooks: … **0 handled**" with half the callback count and looked
+like an engine regression before the catalog was compared. The build's own
+output — no `state.toml` at all — IS the pristine all-off state; for any mod
+run, restore your enabled state first by re-ticking the features in the
+launcher (persisted there) or by writing a `state.toml` you keep yourself.
+For the win-transition A/B specifically, the `sed` recipe in
+`tas/vectors/sdb_win.input`'s header derives the run's config, and the
+enabled catalog is re-tickable in the launcher.
+
+### A tile index is only art together with its CHR bank
+
+**Both mod sprite layers hold tile indices across frames** — the margin's
+parts (parked objects survive long past the object) and the flicker mod's
+published list (one build behind by construction) — and the mapper remaps CHR
+under them: the game's boot churns banks every frame or two, and the win
+transition flips at frame 1507 (research §40, which has the measured windows
+and the numbers). Tile indices are stamped with a **CHR epoch**
+(`sdb_chr_sample`, one fingerprint of 64 `cyc_render_chr` samples **per
+frame, at frame begin**), and every consumer of a stored tile refuses a part
+or entry whose epoch is not the current one: frame-begin retires stale parts
+out of the margin store outright; `sdb_present_base` filters the published
+list and, **when the whole list dies** (the guest re-emits everything on the
+new bank), stands the mod's own layer down and presents the machine's picture
+rather than punching the sprites out of it. One probe per frame — sampling at
+capture and present time measured an epoch churn a frame (19 changes over a
+600-frame sweep), because the mapper is mid-juggle mid-frame. The reset line
+is `sdbE f= …` in the trace; exit summary totals refused entries and
+withheld parts. The machine's own transient garble at a bank switch is
+authentic guest behaviour and stays.
+
 ### A path with a space breaks an unquoted expansion — and this repository's own path has one
 
 **The repository lives at `/home/alex/Documents/Super Dodgeball Recomp`.** Any
@@ -1186,7 +1221,7 @@ Traps, each of which cost a run here:
 - **Resize the window before a `layer=ui` screenshot.** At the capture's pinned `WindowScale = 1` (426×240) the right pane is clipped and the shot shows "Display" and nothing else. `menu_toggle.py` sends `window_size 1100 700` first; it changes no guest state.
 - **Pace the navigation (~0.12 s per key).** The menu reads input on its own frame and drops batched keys — five DOWNs in one burst moved three rows.
 - **The exit summary cannot see this.** The run still ends at `23158 drawn, peak 60` because the store refills within a second of play. Per-frame part counts or nothing.
-- **One `nes_game` per mods dir**, and `play_record.sh` rewrites `build-cycle/mods/state.toml` — back it up if the window's own settings matter (`/tmp/state.toml.orig` was where it went).
+- **One `nes_game` per mods dir**, and `play_record.sh` rewrites `build-cycle/mods/state.toml` — back it up somewhere you keep if the window's own settings matter (the pristine all-off state is simply a build with no `state.toml` at all).
 
 ### Five traps in the margin placement, each producing a *different* artefact
 
@@ -1471,7 +1506,7 @@ Reference: https://github.com/RetroPortingToolKit/RetroPortingToolkit.com/tree/m
 |------|---------|
 | `CMakeLists.txt` | Game project (root). Wraps the submodule's `runner/cyc/project.cmake`, adds `CXX` + `MODS` + `GAME_ID` + `HOST_EXTRAS`, copies `mods/` beside the executable |
 | `src/game.toml` | Recompiler config: display `name`, a `cycle_seed_file`, plus twelve content-keyed `[[mod_function_hook]]` sites (`length`+`crc32`, never `bytes`) |
-| `src/sdb_host_extras.c` | Our mods: the character-flicker mod (OAM sprite capture + host-side presentation + object-culling override), the PPU-overclocking mod (section 5; sets `cyc_set_extra_scanlines`) and the widescreen compositor + margin sprites (section 4). Only game-specific C in the tree. Owns the single `cyc_host_extras()`. Also selects the engine's band-limited audio synthesizer in `sdb_power_on` (patch 003; `SDB_AUDIO_SYNTH=legacy` for the old box average) |
+| `src/sdb_host_extras.c` | Our mods: the character-flicker mod (OAM sprite capture + host-side presentation + object-culling override), the PPU-overclocking mod (section 5; sets `cyc_set_extra_scanlines`) and the widescreen compositor + margin sprites (section 4). Only game-specific C in the tree. Owns the single `cyc_host_extras()`. Also selects the engine's band-limited audio synthesizer in `sdb_power_on` (patch 003; `SDB_AUDIO_SYNTH=legacy` for the old box average). Every stored sprite tile index carries a **CHR epoch** (`sdb_chr_sample`, one 64-sample `cyc_render_chr` fingerprint per frame at frame begin), and all consumers refuse a capture whose epoch is dead — the machine remaps CHR under held indices (research §40) |
 | `src/cycle_seeds.txt` | Recompiler discovery roots: six curated ones so a mod hook site exists in recompiled code, plus a coverage list of the 14,087 other addresses that ran interpreted (the build is 99.8% native, and the guest cannot tell) |
 | `tas/vectors/sdb_idle.input` | Reproduction vector for the flicker fixes (idle into a match; B blinks at 865-905) |
 | `tas/vectors/sdb_throw.input` | Stress vector for the mod (throw from frame 446; exposes runaway bookkeeping + missing emitters) |
