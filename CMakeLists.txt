@@ -110,6 +110,8 @@ nesrecomp_add_cycle_game(nes_game
     GAME_ID "${NESRECOMP_GAME_ID}"
     HOST_EXTRAS "${CMAKE_CURRENT_LIST_DIR}/src/sdb_host_extras.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_cheats.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_demo.c"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_demo_ui.cpp"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_diorama.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_display.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_crt_filter.c"

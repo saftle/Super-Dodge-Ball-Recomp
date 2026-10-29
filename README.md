@@ -119,6 +119,35 @@ the flicker mod makes it emit sprites it had dropped (which shifts its cycle cou
 a hair without changing how the game plays), and overclocking deliberately changes
 console timing.
 
+### Replays
+
+*In-game menu → Replays → Browse Replays, or `--demo-record` / `--demo-play`*
+
+Record a play session to a self-contained `.sdbdemo` file and replay it later from
+the same point, with the same inputs. The capture stores the machine state at
+recording start (the RNG anchor), the input schedule, the mod configuration and
+metadata — no screenshots, no trace, no build environment, no external tools.
+
+Three surfaces:
+
+| Surface | How |
+|---|---|
+| **In-game menu** | `Escape` → **Replays** → **Browse Replays** opens an ImGui overlay that lists `.sdbdemo` files from `replays/` beside the executable. Start/Stop Recording, Pause, Resume and Stop Watching are menu rows in the same section. |
+| **Command line** | `--demo-record NAME` starts recording from power-on. `--demo-play FILE` loads and replays a `.sdbdemo`. `--demo-list` lists available captures and exits. |
+| **TCP** | `demo_start` / `demo_stop` / `demo_load` / `demo_pause` / `demo_resume` / `demo_stop_playback` / `demo_browse` / `demo_state` — for scripts and `tools/play_record.sh`-style control. |
+
+Replay feeds inputs through `cyc_session_logical_input()` and `cyc_set_controller()`
+— both are needed because the game reads controllers at `$4016`/`$4017` hardware
+registers, not the logical input buffer.
+
+**Not a replacement for `tools/play_record.sh`.** The play-record tool captures
+per-frame screenshots, `SDB_TRACE` output, and two anchor+probe save states over
+TCP; the demo system captures only inputs and a single state. The screenshot and
+trace captures are the ground truth for the margin tools (`margin_track.py`,
+`anchor_gate.py`, `bounds_gate.py`, `layer_order.py`, etc.), and those tools read
+`trace.log` directly — they cannot run on a `.sdbdemo` alone. See
+[`docs/plan.md` item 26](docs/plan.md).
+
 ### Remove character flicker
 
 *Mods screen → Display*
@@ -616,6 +645,7 @@ by content.
 | [`src/game.toml`](src/game.toml) | Recompiler config — window title, discovery roots, and twelve content-keyed hook sites |
 | [`src/sdb_host_extras.c`](src/sdb_host_extras.c) | **All three mods.** Presentation and timing only — never writes the guest |
 | [`src/sdb_cheats.c`](src/sdb_cheats.c) | **The cheat engine.** Separate because it is the one thing here that writes guest RAM |
+| [`src/sdb_demo.c`](src/sdb_demo.c) · [`src/sdb_demo.h`](src/sdb_demo.h) · [`src/sdb_demo_ui.cpp`](src/sdb_demo_ui.cpp) | **The demo capture/replay system.** Separate unit like the cheats — records and replays guest state, never writes it |
 | [`src/cycle_seeds.txt`](src/cycle_seeds.txt) | Discovery roots that make the hooked sprite emitters recompiled rather than interpreted, plus a coverage list of every other address that ran interpreted |
 | [`cheats/`](cheats/) | The `.cht` cheat file, copied beside the executable at build time. Every entry ships off |
 | `mods/packages/` | One manifest-only package per mod, copied beside the executable at build time |
@@ -628,7 +658,7 @@ by content.
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
 | `external/mesence/` | MesenCE, the reference emulator |
 | `tools/` | Measurement harnesses — see [verification](#verification) — and the release recipe in [`tools/release/`](tools/release/) |
-| `docs/` | [`research.md`](docs/research.md) (28 sections), [`plan.md`](docs/plan.md) (the open-issues list) |
+| `docs/` | [`research.md`](docs/research.md) (40 sections), [`plan.md`](docs/plan.md) (the open-issues list) |
 | `tas/vectors/` | Recorded input vectors, including one captured from a hand-played session |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
 
@@ -643,6 +673,8 @@ Super Dodge Ball Recomp/
 │   │                              #   coverage list (99.8% native)
 │   ├── sdb_host_extras.c          # flicker / overclock / widescreen
 │   ├── sdb_cheats.c · .h          # .cht cheats (the one thing that writes the guest)
+│   ├── sdb_demo.c · sdb_demo.h    # demo capture/replay (records, never writes)
+│   ├── sdb_demo_ui.cpp            # the in-game replay browser ( ImGui overlay)
 │   └── third_party/               # local build scratch, not shipped
 ├── cheats/                        # the .cht cheat file, copied beside the executable
 │   ├── "Super Dodge Ball (USA).cht"
@@ -1151,13 +1183,14 @@ the canonical document for constraints, verification procedures, known issues an
 every gate that has to pass before a change lands. Start here before touching
 anything.
 
-**[docs/research.md](docs/research.md)** — 39 sections of deep research: the flicker
+**[docs/research.md](docs/research.md)** — 40 sections of deep research: the flicker
 analysis and all three of its causes (§2, §2.1), the framework and how discovery
 works (§3), the NMI dispatcher and the game's fixed bank (§13), the MesenCE oracle
 (§16), PPU overclocking (§23), VSync (§24), widescreen (§25), the eleven margin-sprite
 bugs and why ten needed a human (§26), the pan judder and its proof (§27), the camera
-anchor (§28), and the margin's clock — why its capture is one frame ahead of the
-picture and why its depth order is by screen row (§39).
+anchor (§28), the margin's clock — why its capture is one frame ahead of the
+picture and why its depth order is by screen row (§39), and the win transition's
+CHR-epoch rule (§40).
 
 **[docs/plan.md](docs/plan.md)** — the living project plan and the open-issues list,
 including the two open bugs and exactly what the next measurement should be.

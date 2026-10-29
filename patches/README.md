@@ -21,7 +21,7 @@ Rules:
 
 ## Active patches
 
-Three. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
+Four. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
 **strict no-ops for every other profile**: a zero-initialized profile behaves
 exactly as it did before, because each new field is an *opt-in* and never an
 opt-out. (That is the whole discipline: a new flag must default to the old
@@ -33,6 +33,10 @@ the same question, asked at the wrong level.)
 **003 is the audio synthesizer** and follows the same rule at the engine API
 instead of the profile: `CYC_AUDIO_SYNTH_LEGACY` stays the default, so any game
 that does not ask for the new mode produces byte-identical PCM.
+
+**004 is the game-UI overlay hook** and follows the same rule: both new
+callbacks default to NULL/0, so a game that does not set them behaves exactly
+as before — the render guard and the menu/nav checks all short-circuit on NULL.
 
 ### 001-voxel-screen-sprite-shadows-toggle
 
@@ -131,6 +135,37 @@ source is used or copied.
 rejection, and machine state across the four combinations); an 1800-frame
 `sdb_throw` A/B where explicit legacy is byte-identical to the pre-change WAV;
 `docs/research.md` §37; `tools/audio/`.
+
+### 004-game-ui-overlay-hook
+
+**What.** Two fields on `CycHostExtras` — `ui_is_open` and `ui_render` — and
+three call sites in the engine's recomp-ui layer (`cyc_ui_imgui.cpp` and
+`cyc_ui_menu.c`). When `ui_is_open` returns true (default NULL → false):
+`cyc_ui_menu_open()` reports the menu as open (pausing the game), `cyc_ui_nav()`
+passes keyboard/controller navigation through to ImGui instead of the runtime
+menu, `cyc_ui_render()` skips its early-out and calls `ui_render()` between
+`ImGui::NewFrame()` and `ImGui::Render()`.
+
+**Why.** The cycle host's ImGui overlay is built into the engine
+(`cyc_ui_imgui.cpp`), which hardcodes the `cyc_state_ui` browser. A game with a
+dynamic in-game browser (not a static engine slot) has no way to render an
+ImGui window: its `HOST_EXTRAS` sources are C, the ImGui context is C++ only,
+and the host never calls into game code from `cyc_ui_render`. This patch
+closes the gap with one pair of callbacks and three two-line call sites.
+
+**Blast radius.** Both callbacks default to NULL/0. `cyc_ui_render` guards on
+non-NULL before calling; `cyc_ui_menu_open` and `cyc_ui_nav` guard on
+`ui_is_open` being non-NULL before checking it. A game that sets neither gets
+byte-identical behaviour. The `cyc_ui_menu.c` `run_action` change adds a
+post-callback check (if the game opened an overlay, close the runtime menu)
+that only fires when `ui_is_open` is non-NULL and returns true after a
+`run_action` that succeeded — it does not change the return value or the
+control flow for any other row.
+
+**Heading for upstream.** A minimal, generic game-overlay hook for the cycle
+host's ImGui pipeline: one opt-in callback pair, three guarded call sites.
+The `run_action` close-on-open mirrors the existing `cyc.states` /
+`cyc.rewind` pattern (line 368-371 of `cyc_ui_menu.c`).
 
 ## Example commit messages (if upstreamed)
 

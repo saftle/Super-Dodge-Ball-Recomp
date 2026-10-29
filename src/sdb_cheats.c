@@ -63,6 +63,7 @@
 #include "recomp_runtime_ui.h"
 
 #include "sdb_cheats.h"
+#include "sdb_demo.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -796,6 +797,9 @@ void sdb_cheats_tcp_setup(void *ctx)
     cyc_tcp_register("cheat",
                      "cheats: op list|on|off|offall, index for on/off",
                      sdb_cheat_tcp);
+    /* Also register the demo TCP commands -- the host extras struct has only
+     * one tcp_setup callback, so this is the place both are wired in. */
+    sdb_demo_tcp_setup(ctx);
 }
 
 /* ------------------------------------------------------------------------- *

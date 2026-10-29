@@ -61,7 +61,8 @@ echo "nesrecomp: $(git -C "${SCRIPT_DIR}/external/nesrecomp" rev-parse --short H
 # ---- Game-specific runner patches (re-applied after every submodule checkout) ----
 # Active patches live in patches/*.patch (sorted order); patches/archived/ holds
 # dormant ones that setup.sh deliberately ignores. See patches/README.md.
-# Three active: 001/002 (diorama profile flags) and 003 (band-limited audio).
+# Active: 001/002 (diorama profile flags), 003 (band-limited audio),
+# and 004 (game UI overlay hook for the replay browser).
 if ls "${SCRIPT_DIR}"/patches/*.patch >/dev/null 2>&1; then
     echo ""
     echo "Applying game patches to NESRecomp submodule..."

@@ -65,6 +65,9 @@
 
 #include "mod_function_hooks.h"
 #include "mod_runtime.h"
+#include "recomp_runtime_ui.h"
+#include "sdb_demo.h"
+#include "sdb_demo_ui.h"
 #include "sdb_cheats.h"
 #include "sdb_diorama.h"
 #include "sdb_display.h"
@@ -3543,6 +3546,7 @@ static void sdb_json_margin(int x0, int width, long diff, int n)
 static void sdb_frame_begin(void *ctx)
 {
     (void)ctx;
+    sdb_demo_frame_begin();
     if (sdb_json_want(s_frame))
         sdb_json_frame();
     if (s_trace) {
@@ -3659,6 +3663,10 @@ static void sdb_frame_begin(void *ctx)
  * to be generic about. */
 static CycHostExtras SDB_EXTRAS;
 
+/* Forward declaration: the combined menu callbacks are defined later in the
+ * file, but sdb_power_on needs them here. */
+static const RecompRuntimeUiCallbacks *sdb_menu_callbacks(void);
+
 static void sdb_power_on(void *ctx)
 {
     (void)ctx;
@@ -3725,11 +3733,34 @@ static void sdb_power_on(void *ctx)
      * Game Genie code's compare is only meaningful against what is mapped now.
      * Then hand the rows to the menu, which is the only reason they exist. */
     sdb_cheats_power_on();
+    sdb_demo_power_on();
     {
-        size_t n = 0;
-        SDB_EXTRAS.menu_items = sdb_cheats_menu_items(&n);
-        SDB_EXTRAS.menu_item_count = n;
-        SDB_EXTRAS.menu_callbacks = sdb_cheats_menu_callbacks();
+        /* Combine the cheats and demo menu items into one array. The host
+         * copies menu_items into a 128-entry array once, so the combined array
+         * has to outlive this function -- static storage. */
+        static RecompRuntimeUiItem s_all_items[256];
+        static char s_all_keys[256][64];
+        size_t cn = 0, dn = 0;
+        const struct RecompRuntimeUiItem *ci = sdb_cheats_menu_items(&cn);
+        const struct RecompRuntimeUiItem *di = sdb_demo_menu_items(&dn);
+        size_t total = 0;
+        for (size_t i = 0; i < cn && total < 256; i++) {
+            s_all_items[total] = ci[i];
+            snprintf(s_all_keys[total], sizeof s_all_keys[0], "%s",
+                     ci[i].key ? ci[i].key : "");
+            s_all_items[total].key = s_all_keys[total];
+            total++;
+        }
+        for (size_t i = 0; i < dn && total < 256; i++) {
+            s_all_items[total] = di[i];
+            snprintf(s_all_keys[total], sizeof s_all_keys[0], "%s",
+                     di[i].key ? di[i].key : "");
+            s_all_items[total].key = s_all_keys[total];
+            total++;
+        }
+        SDB_EXTRAS.menu_items = s_all_items;
+        SDB_EXTRAS.menu_item_count = total;
+        SDB_EXTRAS.menu_callbacks = sdb_menu_callbacks();
     }
 }
 
@@ -3738,6 +3769,7 @@ static void sdb_power_on(void *ctx)
 static void sdb_frame_end(void *ctx)
 {
     (void)ctx;
+    sdb_demo_frame_end();
     sdb_cheats_frame_end();
 }
 
@@ -3857,7 +3889,7 @@ static void sdb_input(void *ctx, uint8_t buttons[2])
  * replay needs it for --frames: getting it wrong silently replays too little
  * or too much of the run, which is the sort of thing that reads as "the
  * artifact did not reproduce". */
-static void sdb_rec_close(void)
+void sdb_rec_close(void)
 {
     if (!s_rec) return;
     fprintf(s_rec, "# %ld frames, %d input steps\n", s_frame, s_rec_steps);
@@ -3867,7 +3899,7 @@ static void sdb_rec_close(void)
             s_frame, s_rec_steps, s_rec_path);
 }
 
-static bool sdb_rec_start(const char *path)
+bool sdb_rec_start(const char *path)
 {
     snprintf(s_rec_path, sizeof s_rec_path, "%s", path);
     s_rec = fopen(path, "w");
@@ -3922,6 +3954,9 @@ static const CycHostOption SDB_OPTIONS[] = {
     { "--upscaler-scale", true, "the upscaler's factor: 2, 3 or 4 (xBR honours it; EPX is 3x only)" },
     { "--margin-sprites", true, "background-only widescreen margins: do NOT draw the players the game culled off-screen (default is to draw them)" },
     { "--record-input", true, "record the live controller to an --input vector as you play, for replaying headless afterwards" },
+    { "--demo-record", true, "record a demo capture to replays/<name>.sdbdemo" },
+    { "--demo-play", true, "replay a demo capture from a .sdbdemo file" },
+    { "--demo-list", false, "list available demo captures and exit" },
     { "--cheat", true, "arm a libretro cheat code now, e.g. --cheat 058B:FF; repeat, or join several with ';'" },
     { "--cheats", true, "load a RetroArch .cht cheat file (supersedes any --cheat already given)" },
     { "--no-cheats", false, "drop every loaded cheat and restore stock RAM" },
@@ -5831,6 +5866,13 @@ static bool sdb_option(void *ctx, const char *name, const char *value)
         return sdb_rec_start(value);
     }
     {
+        /* The demo system is a separate translation unit; -1 means "not ours".
+         * It runs before the diorama/display/cheats options so that
+         * --demo-play can set up the replay before anything else checks state. */
+        int rc = sdb_demo_option(name, value);
+        if (rc >= 0) return rc != 0;
+    }
+    {
         /* Cheats are a separate translation unit; -1 means "not ours". Order
          * matters: an option given on the command line has to beat the launcher's
          * saved selection, and this runs after the mods activate. */
@@ -5869,6 +5911,63 @@ static const uint32_t *sdb_present(void *ctx, int *width, int *height)
 
 /* The real definition, here rather than at the forward declaration so
  * sizeof SDB_OPTIONS sees a complete type. */
+
+/* ---- combined menu callbacks: dispatches by key prefix ----
+ * The cheats and demo units each own their callbacks. This wrapper picks the
+ * right one so the host sees a single callbacks struct. */
+static int sdb_menu_get_value(void *ctx, const RecompRuntimeUiItem *item,
+                              int *value_out)
+{
+    if (!item || !item->key) return 0;
+    if (!strncmp(item->key, "sdb.cheat.", 10)) {
+        const struct RecompRuntimeUiCallbacks *cb = sdb_cheats_menu_callbacks();
+        return cb->get_value ? cb->get_value(ctx, item, value_out) : 0;
+    }
+    return 0;
+}
+
+static int sdb_menu_set_value(void *ctx, const RecompRuntimeUiItem *item,
+                              int value)
+{
+    if (!item || !item->key) return 0;
+    if (!strncmp(item->key, "sdb.cheat.", 10)) {
+        const struct RecompRuntimeUiCallbacks *cb = sdb_cheats_menu_callbacks();
+        return cb->set_value ? cb->set_value(ctx, item, value) : 0;
+    }
+    return 0;
+}
+
+static int sdb_menu_run_action(void *ctx, const RecompRuntimeUiItem *item)
+{
+    if (!item || !item->key) return 0;
+    if (!strncmp(item->key, "sdb.demo.", 9))
+        return sdb_demo_menu_run_action(ctx, item);
+    return 0;
+}
+
+static int sdb_menu_is_enabled(void *ctx, const RecompRuntimeUiItem *item)
+{
+    if (!item || !item->key) return 0;
+    if (!strncmp(item->key, "sdb.cheat.", 10)) {
+        const struct RecompRuntimeUiCallbacks *cb = sdb_cheats_menu_callbacks();
+        return cb->is_enabled ? cb->is_enabled(ctx, item) : 0;
+    }
+    if (!strncmp(item->key, "sdb.demo.", 9))
+        return sdb_demo_menu_is_enabled(ctx, item);
+    return 0;
+}
+
+static const RecompRuntimeUiCallbacks *sdb_menu_callbacks(void)
+{
+    static const RecompRuntimeUiCallbacks cb = {
+        .get_value = sdb_menu_get_value,
+        .set_value = sdb_menu_set_value,
+        .run_action = sdb_menu_run_action,
+        .is_enabled = sdb_menu_is_enabled,
+    };
+    return &cb;
+}
+
 static CycHostExtras SDB_EXTRAS = {
     .present = sdb_present,
     .power_on = sdb_power_on,
@@ -5880,6 +5979,8 @@ static CycHostExtras SDB_EXTRAS = {
     .option_count = sizeof SDB_OPTIONS / sizeof SDB_OPTIONS[0],
     .option = sdb_option,
     .tcp_setup = sdb_cheats_tcp_setup,
+    .ui_is_open = sdb_demo_ui_is_open,
+    .ui_render = sdb_demo_ui_render,
 };
 
 const CycHostExtras *cyc_host_extras(void) { return &SDB_EXTRAS; }
@@ -5891,6 +5992,7 @@ __attribute__((destructor)) static void sdb_report_at_exit(void)
     sdb_cheats_report();
     sdb_display_report();
     sdb_rec_close();
+    sdb_demo_close();
 }
 
 #if defined(_MSC_VER)
