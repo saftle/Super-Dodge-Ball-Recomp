@@ -125,6 +125,31 @@ sample time base is unchanged; the only new delay is the fixed 32-output-sample
 lookahead (0.67 ms at 48 kHz, gone at startup) and a stream that ends 31
 samples shorter over the same frame count.
 
+**The APU's constant-output fast path must advance the synthesizer too, and
+that is not optional.** Upstream's `apu_native_interval_run()` runs spans whose
+mixer level cannot change without calling `apu_cycle()` at all: it advances
+`audio.acc`/`audio.phase` inline in `constant_output_run()`. A synthesizer that
+only advances inside `audio_output_cycle()` therefore **stalls for the whole
+span** — no `audio_emit()`, `band.cycles` frozen — and the output is silently
+wrong while every guest-state gate still passes (audio is not in `--frame-log`).
+`audio_band_advance()` is that half: no transition to integrate, so it only
+flushes the samples the span made ready. Measured on SDB: 300,593 spans /
+7.17M cycles of the 1800-frame `sdb_throw` run take the fast path, and the WAV
+reproduces the pre-fast-path baseline **to the digit** (1,437,568 / 1,437,537
+samples, RMS 969.2 / 978.6, peak 7,045 / 7,080, all four band shares, centroid
+2596 / 2992 Hz, correlation 0.997821 at lag 0). Any future engine change that
+batches the output clock needs the same treatment, and the gate that sees it is
+`tools/audio/wav_compare.py` against the numbers above — not the hash compare.
+
+**Re-rolled for the `e8091c8` pin.** The patch was written against an older base
+and stopped applying cleanly long before that; `setup.sh` treats a failed
+`git apply --check` as "already applied or conflicts" and **skips silently**, so
+the band-limited audio was not in the tree at all while the build log said
+nothing. Re-rolled against `e8091c8` and verified by applying all four patches,
+in order, to a pristine `git archive e8091c8` and diffing the result against the
+working tree (identical). If a patch ever needs a 3-way merge again, re-roll it
+— do not leave the set depending on `git apply --3way`.
+
 **Heading for upstream.** A generic opt-in audio mode, not a game hook: the
 engine's existing console output stage, channel clocks and mixer are shared.
 The kernel is **clean-room** from the sampling theorem and the standard

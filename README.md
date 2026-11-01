@@ -716,8 +716,9 @@ Super Dodge Ball Recomp/
 ├── build-release/                 # the release build (gitignored)
 ├── release/                       # the staged archives (gitignored)
 ├── patches/                       # the mechanism for an engine change awaiting
-│                                  #   upstream (three active: 001/002 profile
-│                                  #   flags, 003 band-limited audio)
+│                                  #   upstream (four active: 001/002 profile
+│                                  #   flags, 003 band-limited audio,
+│                                  #   004 game-UI overlay hook)
 ├── docs/                          # research.md, plan.md, assets/
 ├── VERSION                        # the release version
 ├── setup.sh · build_and_run.sh · CMakeLists.txt

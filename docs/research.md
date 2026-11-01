@@ -885,12 +885,13 @@ annotations from there).
 
 ## 10. NESRecomp Submodule Status
 
-**Tracks `mstan/nesrecomp` `origin/master` (currently `82226e0`), pinned.** The
-checked-out tree is **dirty by design**: `setup.sh` applies the three active
+**Tracks `mstan/nesrecomp` `origin/master` (currently `e8091c8`), pinned.** The
+checked-out tree is **dirty by design**: `setup.sh` applies the four active
 patches after checkout — `001-voxel-screen-sprite-shadows-toggle`,
 `002-voxel-screen-keep-sprite-pixels` (both opt-in profile fields for the
-diorama) and `003-band-limited-audio` (an opt-in synthesis mode, legacy default;
-§37). The three it used to carry — 006 PPU-overclock MMC1, 007 window VSync, 008
+diorama), `003-band-limited-audio` (an opt-in synthesis mode, legacy default;
+§37) and `004-game-ui-overlay` (the demo system's replay browser). The three it
+used to carry — 006 PPU-overclock MMC1, 007 window VSync, 008
 ROM read substitution — all landed upstream (PRs #66, #67, #69; see
 `patches/README.md` for what upstream changed while taking them); archived
 legacy-runner patches stay unapplied. The retried-legacy 002 S-latch guard is drafted in
@@ -917,7 +918,7 @@ backend this project plays on. The full attribution is in `NOTICE.md`.
 
 ## 11. Current Project Build State
 
-- **nesrecomp submodule**: `mstan/nesrecomp` `82226e0` (origin/master), pinned; the working tree carries the three active patches (`patches/001`–`003`) and nothing else — see §10, §37
+- **nesrecomp submodule**: `mstan/nesrecomp` `e8091c8` (origin/master), pinned; the working tree carries the four active patches (`patches/001`–`004`) and nothing else — see §10, §37
 - **Game project**: repo-root `CMakeLists.txt` (adds `CXX`/`MODS`/`GAME_ID`/`HOST_EXTRAS`); builds `build-cycle/nes_game`
 - **Generated C code**: `build-cycle/cycle-nes_game/<rev>/generated/game_cyc*.c`, gitignored, one revision dir per ROM/config revision
 - **Builds**: `build-cycle/` only (the legacy `build/` and `build-diag/` are gone with the legacy runner)
