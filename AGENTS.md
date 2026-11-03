@@ -39,9 +39,7 @@ NESRecomp recompiles NES 6502 → native C via a two-part system:
 - **`build-cycle/`**: Generated per-instruction C (gitignored, one revision dir per ROM/config) + `nes_game` runner, `config.ini`, and the preloaded `mods/` and `cheats/` catalogs.
 - **`external/recomp-ui/`**: Shared recomp-ui launcher (pre-boot settings dashboard) + in-game menu, compiled into the windowed `nes_game`.
 
-Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`, `--shot-every`) for headless scripted runs. Game config changes re-trigger codegen at configure time (each revision gets its own generated dir).
-
-A headless run does **not** read the mod catalog unless you pass `--mods-root build-cycle/mods`; without it mods stay off and the output is byte-identical to stock. That is the intended way to A/B the mod, and it is what the "mod off" baselines below were measured against.
+Build: `./build_and_run.sh` (windowed) or pass host flags (`--frames`, `--input`, `--shot-every`) for headless scripted runs. Game config changes re-trigger codegen at configure time (each revision gets its own generated dir). **`SDB_ROM=jp` builds the Japanese cartridge** (`build-jp/`, `src/game.jp.toml`) — see the Japanese version section below. A headless run does **not** read the mod catalog unless you pass `--mods-root build-cycle/mods`; without it mods stay off and the output is byte-identical to stock. That is the intended way to A/B the mod, and it is what the "mod off" baselines below were measured against.
 
 ### The launcher (recomp-ui)
 
@@ -60,6 +58,30 @@ nesrecomp already integrates recomp-ui for the cycle host (`runner/cyc/project.c
 - **Mirroring**: Horizontal · **TV System**: NTSC · **Battery**: None
 - **Payload CRC32**: `689971F9` (the cartridge data after the 16-byte iNES header — the identity the mod packages target) · **file SHA-1**: `75dad8b461864ddd396c75bdb68378bb2bc47d99` · **file CRC32**: `9400BA7F` · **file SHA-256**: `36fe18ef11f9dc7ac1dc563f4b4a6af84fb48a04660f2cabe7885dc24983fa3a` (what the build log prints) · **payload SHA-256**: `28ce7c337755f30a99cfbd1ad0bed56c8e43ee18b461b6dfcbbf77b7ddbcd035` (what the launcher checks)
 - **File size**: 262,160 bytes (16-byte header + 262,144 data)
+
+### Japanese version (Nekketsu Koukou Dodgeball-bu)
+
+The Japanese original is the same engine on the same mapper, but a different
+build: 19.96% of the payload differs, and the code is not at the same addresses
+in every bank. It is a first-class target, not a curiosity.
+
+- **ROM**: `roms/Nekketsu Koukou Dodgeball-bu (Japan).nes` — iNES 2.0, 262,160 bytes
+- **Payload CRC32**: `62C67984` (what the mod packages target) · **file SHA-1**: `a18badb09635b1d90ec574defc2742fb1d9ca7d3` · **file CRC32**: `FECA5C1A` · **file SHA-256**: `ab78baadfdd5e590e5bd5b96ee26694be1cab9247826734d6f4bb1802f09efce` (what the build log prints) · **payload SHA-256**: `3aee07f35644c68301c29e6da1c9a8d9ad1fae19a52bd08303f3973d897ddc65` (what the launcher checks)
+- **Build**: `SDB_ROM=jp ./build_and_run.sh` → `src/game.jp.toml` → `build-jp/`. `SDB_ROM=usa` (default) is unchanged. The two cartridges never share a build tree: generated code is per (ROM, config) revision. `tools/play_record.sh` and `tools/tas/run_tas.py` both take `SDB_ROM=jp` the same way, and the demo system is ROM-agnostic (built into the binary, calls `cyc_state_save_file`/`cyc_set_controller` directly).
+- **The launcher verifies the ROM this binary was built from.** Each binary bakes in `CYC_LAUNCHER_ROM_SHA256` — the payload SHA-256 of its own cartridge (`build-jp` carries `3aee07f3…`, `build-cycle` carries `28ce7c33…`) — and the launcher hashes the picked file's payload and compares. So `build-jp/nes_game` + JP ROM = "ROM verified"; the same binary + the USA ROM, or `build-cycle/nes_game` + the JP ROM, is `LNG_ROM_WRONG`. A build cannot run the other cartridge through the launcher, and it should not: the mod identity is the build's own payload CRC, which is why each package needs a `[[target]]` per cartridge. `build_and_run.sh` passes the ROM on the command line, so the launcher only opens when you run the binary bare (`./build-jp/nes_game`) and then pick the JP file.
+- **Hook sites are resolved by content key, not by address.** All twelve sites' 10-byte content keys are identical between the cartridges; only five addresses move:
+  `$A2F7→$A227`, `$A330→$A260`, `$96B9→$969F`, `$A394→$A2C4` (all bank 4), `$E378→$E3E5` (bank 7). `src/sdb_host_extras.c`'s `sdb_site_addr()` looks the address up in the program's own declared `cyc_native_hook_sites[]` by crc32, with the USA constant as a fallback, so one binary serves both. Bank 5 (the whole sprite system) is byte-identical apart from 31 table bytes.
+- **`src/cycle_seeds.txt` is shared.** The JP-only addresses that ran interpreted (99, bank 4 at `$8E28`+ and banks 1D/1E/1F) are appended under their own heading. With them the JP build is 99.8% native and its `--frame-log` over 1200 frames of `sdb_sweep` is byte-identical to the build without them.
+- **Cheat file is named after the ROM.** `sdb_cheats_load_default()` builds the path from `cyc_native_display_name`, so a JP build loads no cheats instead of arming USA RAM addresses. The USA name and the shipped file's name are the same string.
+- **Verified on JP**, same vectors and `--ram-init zeros` as the USA baselines:
+  - machine fidelity vs MesenCE over 600 frames (CPU RAM / OAM / palette / CIRAM; f=0 is the known power-on PPU-init difference, identical on the USA control);
+  - gate 1 — `--frame-log` byte-identical with the presentation mods on vs off (flicker culling off), 1200 frames of `sdb_sweep`;
+  - gate 2 — flicker **on**: 0 own-run pixels (JP and USA identical behaviour; flicker **off** breaks both, which is the documented ownership-map/layer interaction, not a JP regression);
+  - gate 3 — `margin_track.py`: 1 `cshift` on 800 frames (USA reads 20+ on the same window);
+  - bounds gate — 0 frames carry ink past the court's own `[40,480)` at 16:9;
+  - layer order — 0 of 800 frames out of order;
+  - anchor gate — PASS at 32:9 (one anchor value, 0 court-off-picture frames, machine's 256 columns identical on 770/770) and the positive control correctly FAILS against the follow capture;
+  - `drawn`/`off-edge` byte-identical between `camera = locked` and `camera = follow` (52540 / 2112), as the anchor contract requires.
 
 ### Key References
 - **`docs/research.md`** — ROM specs, NESRecomp framework details, sprite flickering analysis (§2, §2.1), PPU overclocking (§23), VSync (§24), widescreen (§25), margin sprites (§26), the pan judder (§27), Zelda/SMB/MesenCE research, input-frontier dossier (§18 pre-fix, §19 resolution), **the Bean Ball margin fix (§34), the margin gates that do not reproduce their baselines (§34, plan item 19), band-limited audio (§37), and the picture filters (§38)**
@@ -96,6 +118,7 @@ Three options (setup.sh uses Option C by default):
 ### Build scripts
 - `./setup.sh` — Full setup (venv, submodules, MesenCE, runner, cycle backend)
 - `./build_and_run.sh` — Quick build + run on the cycle backend (windowed; pass `--frames`/`--input`/`--screenshot` for headless scripted runs)
+- `./build_and_run_jp.sh` — The Japanese cartridge (Nekketsu Koukou Dodgeball-bu), `build-jp/`
 
 ## Running
 
@@ -103,6 +126,13 @@ Three options (setup.sh uses Option C by default):
 ./build-cycle/nes_game "roms/Super Dodge Ball (USA).nes" [--frames N] [--input schedule] [--shot-every N --screenshot shot.png] [--mem-frame N --mem-out mem.txt] [--miss-log seeds.txt] [--align 0-3] [--mods-root DIR] [--present-out FILE --present-every N --present-size WxH] [--ppu-overclock N] [--widescreen MODE] [--margin-sprites 0] [--cheat CODE] [--cheats FILE] [--no-cheats] [--demo-record NAME] [--demo-play FILE] [--demo-list]
 ```
 
+- **Two builds, two scripts.** The Japanese cartridge is a separate build with its own config and its own tree:
+  ```bash
+  ./build_and_run.sh            # USA:  roms/Super Dodge Ball (USA).nes, src/game.toml,  build-cycle/
+  ./build_and_run_jp.sh         # Japan: roms/Nekketsu Koukou Dodgeball-bu (Japan).nes,
+                                #         src/game.jp.toml, build-jp/
+  ```
+  Both source `tools/release/cartridge.sh`, which is the single source of truth for both cartridges' ROM, config and SHA-1 -- the release chain sources it too, so the two can never drift apart. The options below are identical on either build; the only difference is the ROM the launcher verifies and the cheat file it looks for.
 - **Interactive**: bare run — window opens (`[game] name` is the title), keyboard/gamepad input works
 - **Headless**: any of `--frames`/`--input`/`--screenshot` implies headless — no display needed
 - **Deterministic**: always pass `--ram-init zeros` for comparable runs (default pattern RAM otherwise)
@@ -125,9 +155,10 @@ Three options (setup.sh uses Option C by default):
 
 `tools/release/` builds and packages what the releases page publishes. The full recipe is in `tools/release/README.md`.
 
-- **The archive carries no ROM; the BUILD needs one.** The build recompiles the cartridge's code, so the ROM is a build input; the published artifact has none, and the launcher asks the player for their own copy. **The release is built and published BY HAND, on the machine that owns the ROM** — `tools/release/release.sh`, one command — and **the ROM never leaves that machine**: not into the repository, not into a secret store, not onto a CI runner, not into an artifact. **There is no release workflow**, and the split-secrets route (one secret cannot hold this ROM: 349,548 bytes of base64 against a 48 KB cap) was built, tested and **deliberately not taken** — `docs/plan.md` item 21 says why. A rights holder's real objection is to a copy of the game travelling, and the project's whole posture is that less of it does.
+- **The archive carries no ROM; the BUILD needs one.** The build recompiles the cartridge's code, so the ROM is a build input; the published artifact has none, and the launcher asks the player for their own copy. **The release is built and published BY HAND, on the machine that owns the ROM** — `tools/release/release.sh`, one command (both cartridges by default; `--cartridge usa|jp` for one) — and **the ROM never leaves that machine**: not into the repository, not into a secret store, not onto a CI runner, not into an artifact. **There is no release workflow**, and the split-secrets route (one secret cannot hold this ROM: 349,548 bytes of base64 against a 48 KB cap) was built, tested and **deliberately not taken** — `docs/plan.md` item 21 says why. A rights holder's real objection is to a copy of the game travelling, and the project's whole posture is that less of it does.
 - **The clean-tree rule belongs to PUBLISHING, not to building.** `tools/release/release.sh` records the tree's state when it starts and checks it again at the end: if the tree **changed** during the build, the artifacts are not what was built, and the run stops. If the tree is dirty at the start, the build is refused — unless `--allow-dirty` is passed, which builds anyway (for testing) and says loudly that the artifacts name a commit they do not match. **The publish step refuses a dirty tree whatever the preflight let through.** The reason: the build bakes the commit it came from into the binary (`NESRECOMP_BUILD_REVISION`) and prints it in the startup log, so an artifact built from a dirty tree names a commit that is not what you shipped.
-- **The cartridge has FOUR identities and they had been conflated.** The file's SHA-1 `75dad8b4…` and CRC-32 `9400BA7F`; the **payload's** (after the 16-byte iNES header) CRC-32 `689971F9`, which is what the mod packages target; and the payload's SHA-256 `28ce7c33…`, which is what the launcher checks. The SHA-1 this project used to document — `42f954e9…` — **matches nothing** and was in a player-facing file; it is gone.
+- **The cartridge has FOUR identities and they had been conflated.** The file's SHA-1 `75dad8b4…` and CRC-32 `9400BA7F`; the **payload's** (after the 16-byte iNES header) CRC-32 `689971F9`, which is what the mod packages target; and the payload's SHA-256 `28ce7c33…`, which is what the launcher checks. The SHA-1 this project used to document — `42f954e9…` — **matches nothing** and was in a player-facing file; it is gone. The JP cartridge has its own four: file SHA-1 `a18badb09…`, file CRC-32 `FECA5C1A`, payload CRC-32 `62C67984`, payload SHA-256 `3aee07f3…`.
+- **The cartridge identity lives in one file.** `tools/release/cartridge.sh` (`cartridge_spec <tag>`) is the single source of truth for both cartridges' ROM path, config, SHA-1, display name, tag and release slug. Every release script and `build_and_run_jp.sh` source it, so the ROM, config and SHA-1 can never drift apart. Archives are named by slug: USA is `super-dodge-ball-recomp-<v>-…`, JP is `nekketsu-koukou-dodgeball-bu-<v>-…`; tags are `v<v>` and `v<v>-jp`.
 - **The engine writes BESIDE ITS EXECUTABLE** — `config.ini`, the mod catalog's `state.toml`, `rom.cfg` — resolved from `/proc/self/exe`. **A read-only payload therefore cannot start the game**: it exits 2 with *"mods: cannot write mod state"*. The AppImage and the Flatpak both run the game from a writable copy (`tools/release/appimage/AppRun.in`), and `test_appimage_layout.sh` asserts the run left a settings file and a mod state in a writable directory — the check the reference layout test omits.
 - **Never ship `mods/state.toml`.** It is the player's (which features they have switched on). The packages ship; the state does not.
 - **`tools/release/package.py` refuses** an archive holding a ROM or player data (`.nes`, `.fds`, `.qd`, `.sav`, `.srm`, `.state`, `.cycstate`, `rom.cfg`, `config.ini`, `keybinds.ini`, `state.toml`, `launcher-window.ini`). That guard is a hard failure, not a warning.
@@ -137,7 +168,7 @@ Three options (setup.sh uses Option C by default):
 - **Three traps in the Windows cross build, each of which reads like a broken build.** (1) **The engine's vendored MSVC SDL2 wins the `find_package(SDL2 CONFIG)` search on every platform** (its cmake dir is on `CMAKE_PREFIX_PATH`), so `-DSDL2_DIR` at the *mingw* package is not optional and the config it finds otherwise names an MSVC import library; `build-mingw.sh` checks the CMake cache took the mingw path and fails the build if it did not. (2) **Wine's `wine` wrapper prefers the 32-bit loader** and answers a 64-bit PE with *"Bad EXE format"*, which reads like a broken executable and is not; the 64-bit loader is `/usr/lib/wine/wine64` (the `wine64` package) and a prefix made by the 32-bit loader is refused by it. (3) **SDL's video driver is named for the target, not the display** — a Windows SDL2 has no `x11` driver, so the launcher gate must *unset* `SDL_VIDEODRIVER` rather than set it: `dummy` fails to create a window and `x11` says *"x11 not available"*. A fourth, less likely: a **posix-thread** mingw imports `libwinpthread-1.dll` and the ZIP would need one more file — Ubuntu's is the `win32` model, so it does not.
 - **Name the platform's own SDL2** (`-DSDL2_DIR`). The engine vendors a **Windows x64** SDL2 and puts its cmake dir on `CMAKE_PREFIX_PATH`, where `find_package(SDL2 CONFIG)` finds it first — a Linux or macOS link against it fails.
 - **The AppImage tooling is pinned to versioned releases with their SHA-256** (linuxdeploy 1-alpha-20251107-1, appimagetool 1.9.1). "Continuous" releases are rebuilt upstream and their checksums stop matching, which breaks a release build for a reason that has nothing to do with the game.
-- **The launcher's hero art is OURS** (`docs/assets/boxart.tga`, drawn by `tools/release/make_boxart.py`). Do not vendor the retail box cover: it carries the Nintendo Seal of Quality and the line *"Licensed by Nintendo for Play on The Nintendo Entertainment System"*, and this program is neither licensed nor endorsed by Nintendo. A player's own scan is used instead when `art/boxart.tga` exists (gitignored).
+- **The launcher's hero art is OURS** (`docs/assets/boxart.tga` for USA, `docs/assets/boxart-jp.tga` for JP, both drawn by `tools/release/make_boxart.py`). The JP art uses Noto Sans CJK JP (selected automatically when the title contains CJK) and says `FAMICOM`, not `NES`, in the footer. Do not vendor the retail box cover: it carries the Nintendo Seal of Quality and the line *"Licensed by Nintendo for Play on The Nintendo Entertainment System"*, and this program is neither licensed nor endorsed by Nintendo. A player's own scan is used instead when `art/boxart.tga` exists (gitignored).
 
 ## Critical Rules
 

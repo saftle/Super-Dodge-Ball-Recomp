@@ -27,7 +27,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+source "${SCRIPT_DIR}/cartridge.sh"
 
+CARTRIDGE="usa"
 BUILD_DIR="${ROOT}/build-release/mingw"
 LINUX_BUILD_DIR="${ROOT}/build-release"
 FRAMES=3000
@@ -38,6 +40,7 @@ ROM="${NESRECOMP_ROM:-${ROOT}/roms/Super Dodge Ball (USA).nes}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --cartridge)       CARTRIDGE="$2"; shift 2 ;;
         --build-dir)       BUILD_DIR="$2"; shift 2 ;;
         --linux-build-dir) LINUX_BUILD_DIR="$2"; shift 2 ;;
         --frames)          FRAMES="$2"; shift 2 ;;
@@ -47,6 +50,13 @@ while [ $# -gt 0 ]; do
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+
+# --cartridge sets the ROM and the vector's default together; an explicit --rom
+# or NESRECOMP_ROM overrides it.
+if [ "${CARTRIDGE}" = "jp" ] && [ -z "${NESRECOMP_ROM:-}" ]; then
+    mapfile -t _SPEC < <(cartridge_spec jp)
+    ROM="${ROOT}/${_SPEC[0]}"
+fi
 
 cd "${ROOT}"
 [ -d "${BUILD_DIR}" ] || BUILD_DIR="${ROOT}/$(basename "${BUILD_DIR}")"

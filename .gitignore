@@ -48,6 +48,7 @@ build-blargg-diag/
 # "release/" would swallow tools/release/ as well).
 /release/
 /build-release/
+/build-release-jp/
 # A player's own box art, used by the release build when it is present.
 /art/
 
@@ -147,3 +148,4 @@ tas/cyc_last.png
 tas/*.tas.json
 # Mesen raw frame dumps (P6 screenshots from oracle/TAS scripts)
 *.ppm
+build-jp*/

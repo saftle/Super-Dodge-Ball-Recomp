@@ -60,6 +60,7 @@
 #include "cyc_core.h"
 #include "cyc_hooks.h"
 #include "cyc_mod.h"
+#include "cyc_recomp.h"
 #include "cyc_render.h"
 #include "cyc_video.h"
 
@@ -3797,6 +3798,30 @@ static const char *const SDB_HOOK_IDS[] = {
     "super-dodge-ball.margin.b5-8231",
 };
 
+/* The id strings name the USA address each site was first found at. They are
+ * labels, not addresses: the address a plugin registers at is resolved from
+ * the program's own site table (sdb_site_addr below), because the Japanese
+ * build has five of the twelve routines at different addresses while every
+ * site's content key is identical (src/game.jp.toml). */
+
+/* Resolve a hook site's address from the program's declared
+ * [[mod_function_hook]] entries by CONTENT KEY, the same crc32 the engine
+ * checks at run time. The key is a property of the routine, not of the
+ * cartridge, so one registration table serves both the USA and the Japanese
+ * build -- and a future re-release needs a game.toml, not a code change.
+ *
+ * The constants stay as the fallback: a build whose game.toml declares no such
+ * site is a misconfiguration, and cyc_hooks_validate then refuses it loudly
+ * rather than binding a plugin to whatever happens to be at that address. */
+static uint16_t sdb_site_addr(uint32_t crc, uint16_t fallback)
+{
+    for (uint32_t i = 0; i < cyc_native_hook_site_count; i++) {
+        const CycHookSite *s = &cyc_native_hook_sites[i];
+        if (s->len && s->crc32 == crc) return s->addr;
+    }
+    return fallback;
+}
+
 static void sdb_enable(void)
 {
     for (unsigned i = 0; i < sizeof SDB_HOOK_IDS / sizeof SDB_HOOK_IDS[0]; i++)
@@ -6007,18 +6032,21 @@ static void register_sdb_mods(void)
 #endif
 {
     /* The five OAM cursor bumps share one callback; the sixth site is the
-     * per-object emitter's flag load and has its own. */
-    static const struct { uint16_t addr; int (*fn)(uint16_t); } sites[] = {
-        { 0x8116, sdb_capture }, { 0x8338, sdb_capture }, { 0x84B6, sdb_capture },
-        { 0xA2F7, sdb_capture }, { 0xA330, sdb_capture },
-        { 0x8231, sdb_unsuppress },
-        { 0x8200, sdb_no_cull },
-        { 0xE378, sdb_add_hidden },
-        { 0x96B9, sdb_capture2 },
-        { 0xA394, sdb_copy },
-        { 0x8483, sdb_margin_capture },
-        { 0x8302, sdb_margin_capture },
-        { 0x8231, sdb_margin_object },
+     * per-object emitter's flag load and has its own. `crc` is the site's
+     * content key from game.toml (identical on both cartridges), `addr` the
+     * USA address, used only if the build declares no site with that key. */
+    static const struct { uint32_t crc; uint16_t addr; int (*fn)(uint16_t); } sites[] = {
+        { 0xC179F30C, 0x8116, sdb_capture }, { 0x221AF81E, 0x8338, sdb_capture },
+        { 0xD2156B5A, 0x84B6, sdb_capture },
+        { 0x1DAFFEC3, 0xA2F7, sdb_capture }, { 0x26C1DE0B, 0xA330, sdb_capture },
+        { 0xF7BD393C, 0x8231, sdb_unsuppress },
+        { 0x4CC63522, 0x8200, sdb_no_cull },
+        { 0x58545D84, 0xE378, sdb_add_hidden },
+        { 0x2455BC0C, 0x96B9, sdb_capture2 },
+        { 0x21EC8CC4, 0xA394, sdb_copy },
+        { 0x00F439CD, 0x8483, sdb_margin_capture },
+        { 0x0C4B38A0, 0x8302, sdb_margin_capture },
+        { 0xF7BD393C, 0x8231, sdb_margin_object },
     };
     if (!nes_mod_register_activation_plugin("super-dodge-ball.character-flicker", sdb_enable) ||
         !nes_mod_register_activation_plugin("super-dodge-ball.ppu-overclock", sdb_oc_enable) ||
@@ -6033,7 +6061,9 @@ static void register_sdb_mods(void)
         !nes_mod_register_reset_callback(sdb_display_disable_crt) ||
         !nes_mod_register_reset_callback(sdb_display_disable_scaler))
         fprintf(stderr, "sdb: mod registration failed\n");
-    for (unsigned i = 0; i < sizeof sites / sizeof sites[0]; i++)
-        if (!nes_mod_register_function_entry_plugin(SDB_HOOK_IDS[i], sites[i].addr, sites[i].fn))
-            fprintf(stderr, "sdb: hook registration failed for $%04X\n", sites[i].addr);
+    for (unsigned i = 0; i < sizeof sites / sizeof sites[0]; i++) {
+        uint16_t addr = sdb_site_addr(sites[i].crc, sites[i].addr);
+        if (!nes_mod_register_function_entry_plugin(SDB_HOOK_IDS[i], addr, sites[i].fn))
+            fprintf(stderr, "sdb: hook registration failed for $%04X\n", addr);
+    }
 }

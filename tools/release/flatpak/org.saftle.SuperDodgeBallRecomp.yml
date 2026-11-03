@@ -59,7 +59,7 @@ modules:
       # read-only, so the game runs from a writable copy in the app's data
       # directory. The payload sits in /app/bin, which is where the AppRun
       # itself lives, so it is "." relative to the script.
-      - sed -e "s/@VERSION@/$(head -n 1 VERSION | tr -d '[:space:]')/g" -e "s/@EXE@/$(cat tools/release/exe.name)/g" -e 's|@PAYLOAD@|.|g' tools/release/appimage/AppRun.in > /app/bin/AppRun
+      - sed -e "s/@VERSION@/$(head -n 1 VERSION | tr -d '[:space:]')/g" -e "s/@EXE@/$(cat tools/release/exe.name)/g" -e 's|@PAYLOAD@|.|g' -e 's|@SLUG@|super-dodge-ball-recomp|g' tools/release/appimage/AppRun.in > /app/bin/AppRun
       - chmod 0755 /app/bin/AppRun
       - install -d /app/share/applications /app/share/metainfo /app/share/icons/hicolor/256x256/apps
       - sed "s|@EXE@|$(cat tools/release/exe.name)|g" tools/release/flatpak/org.saftle.SuperDodgeBallRecomp.desktop > /app/share/applications/org.saftle.SuperDodgeBallRecomp.desktop

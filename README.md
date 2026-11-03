@@ -1,6 +1,6 @@
 # Super Dodge Ball Recomp
 
-**Super Dodge Ball** (NES, 1989, Technōs Japan) recompiled to native C and running on your PC.
+**Super Dodge Ball** (NES, 1989, Technōs Japan) recompiled to native C and running on your PC. Also available as **Nekketsu Koukou Dodgeball-bu** (Famicom, 1989) — the Japanese original, same engine, same mods, its own release builds.
 
 Not an emulator. The cartridge's 6502 machine code is translated to C at build time and executed natively against a cycle-accurate model of the console. It boots, it plays, and its memory state is byte-for-byte identical to an accurate emulator's from power-on through team select.
 
@@ -11,7 +11,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 | | |
 |---|---|
 | **Playable** | title, menus, team select, and full matches end to end — throws land, damage numbers show, HUD and menus render |
-| **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 |
+| **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 · JP build verified the same way (600 frames, plus all five widescreen gates) |
 | **Mods** | 3, all **off by default** — flicker removal, widescreen with margin sprites, PPU overclocking |
 | **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
 | **Engine patches** | 3 — two opt-in diorama profile flags and the opt-in band-limited audio synthesizer. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
@@ -32,17 +32,23 @@ Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley �
 
 Prebuilt binaries are published on the
 [releases page](https://github.com/saftle/Super-Dodge-Ball-Recomp/releases).
-The 1.0.0 release provides:
+The 1.0.0 release provides **both cartridges** — the USA original and the
+Japanese Nekketsu Koukou Dodgeball-bu:
 
-| Platform | File | What it needs |
+| Cartridge | File pattern | What it needs |
 |---|---|---|
-| Linux x86-64 | `super-dodge-ball-recomp-1.0.0-linux-x86_64.AppImage` | nothing — one file: `chmod +x` it and run it |
-| Linux x86-64 | `super-dodge-ball-recomp-1.0.0-linux-x86_64.tar.gz` | SDL2 and OpenGL |
-| Windows x64 | `super-dodge-ball-recomp-1.0.0-windows-x64.zip` | nothing — unpack and run `SuperDodgeBallRecomp.exe` |
+| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.0-*.AppImage` | nothing — one file: `chmod +x` it and run it |
+| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.0-*.tar.gz` | SDL2 and OpenGL |
+| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.0-*.zip` | nothing — unpack and run `SuperDodgeBallRecomp.exe` |
+| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.0-*.AppImage` | nothing — one file: `chmod +x` it and run it |
+| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.0-*.tar.gz` | SDL2 and OpenGL |
+| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.0-*.zip` | nothing — unpack and run `SuperDodgeBallRecomp.exe` |
 
 **No ROM is included, and none is needed to install.** Start the game and the
-launcher asks for your own copy of Super Dodge Ball (USA), then verifies it
-against the checksum compiled into the binary.
+launcher asks for your own copy, then verifies it against the checksum compiled
+into the binary. The USA build wants Super Dodge Ball (USA); the Japanese
+build wants Nekketsu Koukou Dodgeball-bu (Japan) — same engine, different
+cartridge, each binary verifies its own.
 
 Where the launcher keeps its settings depends on how you installed it:
 
@@ -73,12 +79,16 @@ Building it yourself instead? [Quick start](#quick-start) below.
 # 1. Drop your legally obtained ROM here:
 #      roms/Super Dodge Ball (USA).nes
 #      SHA-1 75dad8b461864ddd396c75bdb68378bb2bc47d99 · CRC32 9400BA7F
+#    — or the Japanese original:
+#      roms/Nekketsu Koukou Dodgeball-bu (Japan).nes
+#      SHA-1 a18badb09635b1d90ec574defc2742fb1d9ca7d3 · CRC32 FECA5C1A
 
 # 2. One-time setup: submodules, engine, patches, MesenCE, first build
 ./setup.sh
 
-# 3. Build and play
-./build_and_run.sh
+# 3. Build and play (either cartridge; the Japanese one is a separate build)
+./build_and_run.sh          # USA
+./build_and_run_jp.sh       # Japan (Nekketsu Koukou Dodgeball-bu)
 ```
 
 The window opens on the launcher — a settings dashboard from

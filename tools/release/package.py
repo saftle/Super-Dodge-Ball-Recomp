@@ -35,6 +35,28 @@ FORBIDDEN_SUFFIXES = {".nes", ".fds", ".qd", ".sav", ".srm", ".state", ".cycstat
 FORBIDDEN_NAMES = {"rom.cfg", "config.ini", "keybinds.ini", "debug.ini", "state.toml",
                    "launcher-window.ini", "mesen.lock"}
 
+# The cartridge this archive was built from, as the whole .nes file. The
+# README names it and prints its hashes, so a player can check they have the
+# right copy before anything else. The USA and the Japanese cartridge are
+# different builds with different identities; a JP release must not quote the
+# USA file's hashes or the player will hunt for the wrong ROM.
+CARTRIDGES = {
+    "usa": {
+        "name": "Super Dodge Ball (USA)",
+        "slug": "super-dodge-ball-recomp",
+        "rom": "Super Dodge Ball (USA).nes",
+        "sha1": "75dad8b461864ddd396c75bdb68378bb2bc47d99",
+        "crc32": "9400BA7F",
+    },
+    "jp": {
+        "name": "Nekketsu Koukou Dodgeball-bu (Japan)",
+        "slug": "nekketsu-koukou-dodgeball-bu",
+        "rom": "Nekketsu Koukou Dodgeball-bu (Japan).nes",
+        "sha1": "a18badb09635b1d90ec574defc2742fb1d9ca7d3",
+        "crc32": "FECA5C1A",
+    },
+}
+
 # Licences that must travel with the binary, wherever each one lives.
 LICENCE_SOURCES = [
     ("Super-Dodge-Ball-Recomp-LICENSE.md", "LICENSE.md"),
@@ -47,13 +69,13 @@ LICENCE_SOURCES = [
 README_TEMPLATE = """\
 Super Dodge Ball Recomp {version} - {platform} ({arch})
 
-A cycle-accurate recompilation of Super Dodge Ball (USA). The game's 6502 code
+A cycle-accurate recompilation of {game}. The game's 6502 code
 is recompiled ahead of time; the picture, sound and music are the original
 cartridge's, so you need your own copy of the ROM to play.
 
   1. Run {exe}.
   2. The launcher opens. Point it at your own copy of the ROM
-     (Super Dodge Ball (USA).nes) when it asks.
+     ({rom}) when it asks.
   3. Play.
 
 No ROM is included in this archive and none is needed to install it. The
@@ -64,8 +86,8 @@ substitute for the original.
 If the launcher says the ROM is "not recognized", check that you have the
 right file before anything else. These are the WHOLE .nes file's hashes,
 the same ones `sha1sum` and a CRC-32 tool print:
-    SHA-1  75dad8b461864ddd396c75bdb68378bb2bc47d99
-    CRC32  9400BA7F
+    SHA-1  {sha1}
+    CRC32  {crc32}
 
 Controls
   Arrow keys  D-pad          Z  A            X  B
@@ -84,7 +106,7 @@ Mods
 
 Cheats
   The Escape menu has a Cheats section, one switch per entry. The file is
-  cheats/Super Dodge Ball (USA).cht and every entry ships disabled.
+  cheats/{cheat}.cht and every entry ships disabled.
 
 Licences are in the licenses/ directory. The game itself is not ours to
 licence: see licenses/Super-Dodge-Ball-Recomp-NOTICE.md for who owns it.
@@ -241,6 +263,16 @@ def main() -> int:
                         help="explicit path to the executable (default: found under --build-dir)")
     parser.add_argument("--exe-name", default=None,
                         help="the executable's file name (default: tools/release/exe.name)")
+    parser.add_argument("--cartridge", default="usa",
+                        help="the cartridge this archive was built from: usa "
+                             "(default) or jp. Sets the game name, the ROM name "
+                             "and the hashes the README prints")
+    parser.add_argument("--slug", default="",
+                        help="the slug the archive names carry: "
+                             "super-dodge-ball-recomp (default) or "
+                             "nekketsu-koukou-dodgeball-bu. Normally derived "
+                             "from --cartridge; set explicitly only for a "
+                             "renamed image")
     parser.add_argument("--bundle", action="append", default=[], type=Path,
                         help="extra runtime file to ship beside the executable "
                              "(repeatable; e.g. libSDL2-2.0.so.0)")
@@ -249,6 +281,15 @@ def main() -> int:
     root = Path(__file__).resolve().parents[2]
     build_dir = args.build_dir if args.build_dir.is_absolute() else root / args.build_dir
     out_dir = args.out if args.out.is_absolute() else root / args.out
+
+    cart = CARTRIDGES.get(args.cartridge)
+    if cart is None:
+        die(f"unknown cartridge '{args.cartridge}' (usa|jp)")
+    GAME_NAME = cart["name"]
+    ROM_NAME = cart["rom"]
+    ROM_SHA1 = cart["sha1"]
+    ROM_CRC32 = cart["crc32"]
+    SLUG = args.slug or cart["slug"]
 
     version = args.version
     if not version:
@@ -281,7 +322,7 @@ def main() -> int:
         die(f"no launcher assets at {assets}. The build stages them beside the "
             f"executable; a headless build has none and cannot be packaged.")
 
-    name = f"super-dodge-ball-recomp-{version}-{args.platform}-{arch}"
+    name = f"{SLUG}-{version}-{args.platform}-{arch}"
     stage_root = out_dir / "stage"
     if stage_root.exists():
         shutil.rmtree(stage_root)
@@ -323,11 +364,33 @@ def main() -> int:
         die(f"no mod packages at {packages}")
     copy_tree(packages, stage / "mods" / "packages")
 
-    # 5. cheats
+    # 5. cheats -- the file named after THIS cartridge. A Japanese build has
+    #    none: sdb_cheats_load_default() looks for
+    #    cheats/Nekketsu Koukou Dodgeball-bu (Japan).cht and finds nothing, so
+    #    it loads no codes rather than arming USA RAM addresses in a Japanese
+    #    game. Copying the USA file into a JP archive would hand a player a
+    #    cheat sheet for a different machine, so the packager names the file
+    #    it ships by the cartridge and copies nothing when there is none.
     cheats = exe_dir / "cheats"
     if not cheats.is_dir():
         die(f"no cheats at {cheats}")
-    copy_tree(cheats, stage / "cheats")
+    cheat_file = None
+    # The cheat file is named after the ROM (sdb_cheats_load_default builds
+    # cheats/<display name>.cht), so match the cartridge's .nes name with the
+    # suffix dropped -- not the stem, which would compare a 30-char name
+    # against a 34-char one and ship nothing.
+    rom_stem = ROM_NAME[:-4] if ROM_NAME.endswith(".nes") else ROM_NAME
+    for candidate in sorted(cheats.iterdir()):
+        if candidate.suffix == ".cht" and candidate.stem == rom_stem:
+            cheat_file = candidate
+            break
+    if cheat_file is not None:
+        copy_tree(cheats, stage / "cheats", skip_names={p.name for p in cheats.iterdir()
+                                                          if p != cheat_file})
+        shutil.copy2(cheat_file, stage / "cheats" / cheat_file.name)
+    else:
+        (stage / "cheats").mkdir()
+        print(f"  no cheat file for {ROM_NAME} -- shipping an empty cheats/ dir")
 
     # 6. licences
     licences = stage / "licenses"
@@ -343,11 +406,17 @@ def main() -> int:
     # archive's own name keeps the lowercase form the conventions use.
     platform_label = {"linux": "Linux", "windows": "Windows",
                       "macos": "macOS"}.get(args.platform, args.platform)
-    (stage / "README.txt").write_text(
-        README_TEMPLATE.format(version=version, platform=platform_label, arch=arch,
-                                exe=exe_name,
-                                revision=revision or "unknown"),
-        encoding="utf-8")
+    # The cartridge the build was compiled from: the cheat file that shipped
+    # beside the executable names it, and a build with none of its own (the
+    # Japanese one) says so rather than pointing at the USA file's addresses.
+    cheat_file = next((p.name for p in cheats.iterdir() if p.suffix == ".cht"), None)
+    cheat_name = cheat_file if cheat_file else "none (this build has no cheat file)"
+    readme = README_TEMPLATE.format(
+        version=version, platform=platform_label, arch=arch,
+        exe=exe_name, revision=revision or "unknown",
+        game=GAME_NAME, rom=ROM_NAME, sha1=ROM_SHA1, crc32=ROM_CRC32,
+        cheat=cheat_name)
+    (stage / "README.txt").write_text(readme, encoding="utf-8")
 
     # 8. the guard
     forbidden = guard(stage)

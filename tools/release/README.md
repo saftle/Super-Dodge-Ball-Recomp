@@ -9,11 +9,15 @@ tools/release/release.sh              # build, gate, package, verify
 tools/release/release.sh --publish    # ... and publish the release
 ```
 
-It builds all four artifacts (the Linux tarball, the AppImage, the Windows
-ZIP and the Flatpak), runs the Windows build's five gates, packages them,
-verifies that none of them carries a ROM and that the commit the binary
-names is the commit being released, writes the release notes, and — with
-`--publish` — creates the tag and the release.
+By default this builds **both cartridges** -- the USA original and the Japanese
+Nekketsu Koukou Dodgeball-bu -- because they are the same game and a player may
+own either. `--cartridge TAG` builds one alone (usa or jp).
+
+It builds all four artifacts per cartridge (the Linux tarball, the AppImage, the
+Windows ZIP and the Flatpak), runs the Windows build's five gates, packages them,
+verifies that none of them carries a ROM and that the commit the binary names is
+the commit being released, writes the release notes, and — with `--publish` —
+creates the tag and the release.
 
 **There is no release workflow.** The release is built and published by hand,
 on the machine that owns the ROM, and the ROM never leaves it. See "The ROM
@@ -74,11 +78,15 @@ one of them — a quicker iteration on the Windows build, say, or a rebuild
 after touching a mod.
 
 ```bash
-# Linux
+# Linux, USA (default)
 tools/release/build.sh --build-dir build-release
+
+# Linux, Japan
+tools/release/build.sh --cartridge jp --build-dir build-release-jp
 
 # Windows (mingw-w64), cross-compiled from Linux -- see below
 tools/release/build-mingw.sh
+tools/release/build-mingw.sh --cartridge jp
 
 # Package
 tools/release/package.py --build-dir build-release --platform linux
@@ -318,6 +326,48 @@ Building the Flatpak is also the **strictest compiler gate in the project**:
 the SDK's GCC is newer than a typical desktop's, and it rejected a callback
 signature that every local compiler had only warned about.
 
+## The two cartridges
+
+Super Dodge Ball has two first-class cartridges, and the release chain builds
+either one:
+
+```bash
+tools/release/release.sh                    # the USA build (default)
+tools/release/release.sh --cartridge jp     # Nekketsu Koukou Dodgeball-bu (Japan)
+```
+
+`--cartridge` sets the ROM, the recompiler config, the SHA-1 the preflight
+checks, the game name and the ROM name and hashes the README prints. The
+archives carry the cartridge in their name, so a JP release is
+`super-dodge-ball-recomp-<v>-…` and a Japanese release is
+`nekketsu-koukou-dodgeball-bu-<v>-…`, so a Japanese release is never confused
+with a USA one.
+
+| flag | what it does |
+|---|---|
+| `--cartridge TAG` | `usa` (default) or `jp`. Sets the ROM, the config, the SHA-1, the game name and the hashes the README prints |
+| `--publish` | tag, create the release, upload the assets |
+| `--allow-dirty` | build from a dirty tree, for testing. The publish step still refuses it |
+| `--skip-gate` | do not run the Windows build's five gates. The release notes say so |
+| `--skip-flatpak` | do not build the Flatpak. The release notes say so |
+| `--version V` | the version to build (default: the `VERSION` file) |
+| `--tag T` | the tag to use (default: `v<version>` for the USA, `v<version>-jp` for Japan, so it cannot disagree with `VERSION`) |
+| `--out DIR` | where the artifacts go (default: `release/`) |
+| `--jobs N` | parallelism |
+
+The cartridge's identity lives in **one place** -- `tools/release/cartridge.sh`,
+which `build_and_run_jp.sh` and every release script source. It is the ROM
+path, the config, the SHA-1 and the display name for both cartridges. That was
+the point: a Japanese release used to be four independent edits in four
+scripts, and the first one to drift would be the SHA-1 -- build a JP release
+from a tree that still named the USA ROM and the preflight would pass, the
+build would recompile the wrong cartridge, and the artifact would be a USA
+binary wearing a Japanese name.
+
+`package.py` takes `--cartridge` too, so the README it writes names the game
+this archive was built from and prints **its** file hashes -- a JP release does
+not quote the USA file's SHA-1, or the player hunts for the wrong ROM.
+
 ## The release
 
 It is built and published from here — the SMB and Zelda model. The reasons
@@ -325,14 +375,12 @@ are in "The ROM never leaves this machine" above: a CI build would need the
 ROM in GitHub's secret store, and the cross build means the Windows artifact
 builds here anyway.
 
-The four artifacts:
+The four artifacts, one set per cartridge:
 
-| Artifact | Platform | Dependencies |
-|---|---|---|
-| `super-dodge-ball-recomp-<v>-linux-x86_64.tar.gz` | Linux x86-64 | SDL2 and OpenGL |
-| `super-dodge-ball-recomp-<v>-linux-x86_64.AppImage` | Linux x86-64 | none |
-| `super-dodge-ball-recomp-<v>-windows-x64.zip` | Windows x64 | none |
-| `super-dodge-ball-recomp-<v>.flatpak` | Linux x86-64 | none |
+| Cartridge | Artifact name pattern | Platform | Dependencies |
+|---|---|---|---|
+| USA | `super-dodge-ball-recomp-<v>-linux-x86_64.tar.gz` / `.AppImage` / `.zip` / `.flatpak` | Linux x86-64 / Windows x64 | SDL2 and OpenGL / none |
+| Japan | `nekketsu-koukou-dodgeball-bu-<v>-linux-x86_64.tar.gz` / `.AppImage` / `.zip` / `.flatpak` | Linux x86-64 / Windows x64 | SDL2 and OpenGL / none |
 
 The tarball is the plain build; the AppImage bundles SDL2 and the other
 libraries, so it runs on a machine that has nothing installed. The Windows

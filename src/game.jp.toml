@@ -1,0 +1,110 @@
+# Nekketsu Koukou Dodgeball-bu (Japan) — NESRecomp game config.
+#
+# The Japanese original of Super Dodge Ball. Same cartridge shape (mapper 1,
+# 8 x 16KB PRG, 16 x 8KB CHR, horizontal mirroring) and the same engine, but a
+# different build: 19.96% of the payload differs, and the code is not at the
+# same addresses in every bank. src/game.toml is the USA config; this is its
+# Japanese counterpart. Pick between them at build time with
+# `SDB_ROM=jp ./build_and_run.sh` (see README / AGENTS.md).
+#
+# What is identical between the two ROMs, measured:
+#
+#   * Bank 5 — the whole sprite system ($8116/$8200/$8231/$8338/$8483/$84B6/
+#     $8302) — is byte-identical apart from 31 bytes of tables at
+#     $84F5-$853F and $8299 (team/skin palettes).
+#   * Every hook site's 10-byte content key is identical, so the crc32 values
+#     below are the SAME numbers as src/game.toml's. Only five addresses move.
+#   * src/cycle_seeds.txt's coverage list applies to both: the JP build runs
+#     99.0% native with it, and its --frame-log is byte-identical to the same
+#     build without seeds (76,380,012 bytes over 600 frames).
+#
+# What moves (bank: US -> JP):
+#
+#   $A2F7 -> $A227   bank 4   OAM cursor bump (character emitter)
+#   $A330 -> $A260   bank 4   OAM cursor bump (second strip emitter)
+#   $96B9 -> $969F   bank 3   floating damage-number bump (ADC #$08)
+#   $A394 -> $A2C4   bank 4   block-copy per-sprite advance
+#   $E378 -> $E3E5   bank 7   display-list cull target ($E34A -> $E3B7)
+#
+# Bank 7 is shifted by +$6D from $E34A onward and bank 4 by -$D0, because the
+# localization's text/data sizes differ; the routines themselves are the same
+# instructions, verified by disassembly at each pair. The seven sites that do
+# not move are byte-identical and need no address change.
+#
+# src/sdb_host_extras.c does not hardcode these addresses: it resolves each
+# plugin's address from the program's declared sites by CONTENT KEY (the same
+# crc32 the engine checks at run time), so one binary's site list works for
+# either ROM without a compile-time switch.
+
+[game]
+output_prefix = "Nekketsu_Koukou_Dodgeball-bu_(Japan)"
+name = "Nekketsu Koukou Dodgeball-bu (Japan)"
+# Shared with the USA config: the discovery list is a property of the engine's
+# interpreted coverage, not of one cartridge. The 111 addresses that only the
+# Japanese build reaches are appended to it under their own heading.
+cycle_seed_file = "cycle_seeds.txt"
+
+# The twelve sites, in the same order and with the same content keys as
+# src/game.toml — see that file for what each one is and why it exists.
+# length + crc32 = CRC-32 of those bytes at the address, per nes_crc32()
+# (common/nes_cart.h).
+
+[[mod_function_hook]]
+addr = 0x8116
+length = 10
+crc32 = 0xC179F30C
+
+[[mod_function_hook]]
+addr = 0x8338
+length = 10
+crc32 = 0x221AF81E
+
+[[mod_function_hook]]
+addr = 0x84B6
+length = 10
+crc32 = 0xD2156B5A
+
+[[mod_function_hook]]
+addr = 0xA227
+length = 10
+crc32 = 0x1DAFFEC3
+
+[[mod_function_hook]]
+addr = 0xA260
+length = 10
+crc32 = 0x26C1DE0B
+
+[[mod_function_hook]]
+addr = 0xE3E5
+length = 10
+crc32 = 0x58545D84
+
+[[mod_function_hook]]
+addr = 0x8200
+length = 10
+crc32 = 0x4CC63522
+
+[[mod_function_hook]]
+addr = 0x8231
+length = 10
+crc32 = 0xF7BD393C
+
+[[mod_function_hook]]
+addr = 0x969F
+length = 10
+crc32 = 0x2455BC0C
+
+[[mod_function_hook]]
+addr = 0xA2C4
+length = 10
+crc32 = 0x21EC8CC4
+
+[[mod_function_hook]]
+addr = 0x8483
+length = 10
+crc32 = 0x00F439CD
+
+[[mod_function_hook]]
+addr = 0x8302
+length = 10
+crc32 = 0x0C4B38A0

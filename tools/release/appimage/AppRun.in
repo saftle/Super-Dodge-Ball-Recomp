@@ -17,9 +17,12 @@
 # changes, and the player's own state (config.ini, mods/state.toml, any
 # mod packages they installed) is carried across the refresh.
 #
-# @VERSION@, @EXE@ and @PAYLOAD@ are substituted when the AppImage is built.
-# @PAYLOAD@ is the directory inside the bundle that holds the game and its
-# assets (usr/bin in an AppDir, bin in a Flatpak's /app).
+# @VERSION@, @EXE@, @PAYLOAD@ and @SLUG@ are substituted when the AppImage is
+# built. @PAYLOAD@ is the directory inside the bundle that holds the game
+# and its assets (usr/bin in an AppDir, bin in a Flatpak's /app). @SLUG@ is
+# the release slug (super-dodge-ball-recomp for USA, nekketsu-koukou-
+# dodgeball-bu for Japan) -- the writable copy dir is named after it so the
+# two cartridges never share one.
 
 set -u
 
@@ -50,9 +53,9 @@ export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH:-}"
 # Where the writable copy lives: next to the .AppImage when that directory
 # is writable, in the user's data directory otherwise.
 if [ -n "$ROMDIR" ] && [ -w "$ROMDIR" ]; then
-    RUNTIME="$ROMDIR/.super-dodge-ball-recomp"
+    RUNTIME="$ROMDIR/.@SLUG@"
 else
-    RUNTIME="${XDG_DATA_HOME:-$HOME/.local/share}/super-dodge-ball-recomp"
+    RUNTIME="${XDG_DATA_HOME:-$HOME/.local/share}/@SLUG@"
 fi
 mkdir -p "$RUNTIME" 2>/dev/null
 

@@ -36,6 +36,15 @@ save_compatibility = "shared"
 game_id = "super-dodge-ball"
 rom_crc32 = "689971f9"
 
+# The Japanese original of the same game (Nekketsu Koukou Dodgeball-bu): same
+# engine, same twelve hook content keys, five of them at different addresses
+# (src/game.jp.toml). A build's mod identity is the payload CRC-32 of the ROM it
+# was compiled from, so the package has to name both cartridges or a Japanese
+# build reports every feature as unsupported.
+[[target]]
+game_id = "super-dodge-ball"
+rom_crc32 = "62c67984"
+
 [[feature]]
 id = "widescreen"
 name = "Widescreen"

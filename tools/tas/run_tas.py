@@ -28,8 +28,17 @@ import sys
 
 PROJ = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-ROM_NAME = "Super Dodge Ball (USA).nes"
-CYC_DIR = os.path.join(PROJ, "build-cycle")
+# Cartridge selection. SDB_ROM=jp uses the Japanese build tree and config;
+# the TAS harness rebuilds it the same way build_and_run_jp.sh does.
+_CARTRIDGE = os.environ.get("SDB_ROM", "usa")
+if _CARTRIDGE == "jp":
+    ROM_NAME = "Nekketsu Koukou Dodgeball-bu (Japan).nes"
+    GAME_TOML = "game.jp.toml"
+    CYC_DIR = os.path.join(PROJ, "build-jp")
+else:
+    ROM_NAME = "Super Dodge Ball (USA).nes"
+    GAME_TOML = "game.toml"
+    CYC_DIR = os.path.join(PROJ, "build-cycle")
 CYC_EXE = os.path.join(CYC_DIR, "nes_game")
 
 
@@ -43,10 +52,10 @@ def ensure_cyc_build(quiet=False):
     """
     def log(*a):
         if not quiet:
-            print("[build-cycle]", *a, file=sys.stderr)
+            print(f"[{os.path.basename(CYC_DIR)}]", *a, file=sys.stderr)
 
     rom = os.path.join(PROJ, "roms", ROM_NAME)
-    cfg = os.path.join(PROJ, "src", "game.toml")
+    cfg = os.path.join(PROJ, "src", GAME_TOML)
     for p in (rom, cfg):
         if not os.path.exists(p):
             raise RuntimeError(f"missing build input: {p}")
@@ -58,12 +67,13 @@ def ensure_cyc_build(quiet=False):
     log("stale inputs:", [os.path.basename(p) for p in stale] or ["(no binary)"],
         "— reconfiguring + rebuilding")
     sdl_dir = "/usr/lib/x86_64-linux-gnu/cmake/SDL2"
-    cfg_cmd = ["cmake", "-S", "external/nesrecomp/runner/cyc/project", "-B", "build-cycle",
+    build_dir = os.path.basename(CYC_DIR)
+    cfg_cmd = ["cmake", "-S", "external/nesrecomp/runner/cyc/project", "-B", build_dir,
                f"-DNESRECOMP_ROM={rom}", f"-DNESRECOMP_GAME_CONFIG={cfg}",
                "-DNESRECOMP_HEADLESS=ON"]
     if os.path.isdir(sdl_dir):
         cfg_cmd.append(f"-DSDL2_DIR={sdl_dir}")
-    for step in (cfg_cmd, ["cmake", "--build", "build-cycle", "-j", str(os.cpu_count() or 4)]):
+    for step in (cfg_cmd, ["cmake", "--build", build_dir, "-j", str(os.cpu_count() or 4)]):
         log("+", " ".join(step[:4]), "...")
         r = subprocess.run(step, cwd=PROJ, capture_output=True, text=True)
         if r.returncode != 0:
@@ -162,7 +172,7 @@ def main():
     ap.add_argument("--tas", required=True)
     ap.add_argument("--frames", type=int, required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--rom", default=os.path.join(PROJ, "roms", "Super Dodge Ball (USA).nes"))
+    ap.add_argument("--rom", default=os.path.join(PROJ, "roms", ROM_NAME))
     ap.add_argument("--shot-stride", type=int, default=1)
     ap.add_argument("--skip-mesen", action="store_true")
     ap.add_argument("--skip-cyc", action="store_true")

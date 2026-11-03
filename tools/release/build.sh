@@ -6,8 +6,8 @@
 # recompiles the cartridge's code into the executable.
 #
 # Usage:
-#   tools/release/build.sh [--rom PATH] [--build-dir DIR] [--jobs N]
-#                           [--sdl2-dir DIR] [--revision REV] [--version VER]
+#   tools/release/build.sh [--cartridge TAG] [--rom PATH] [--build-dir DIR]
+#                           [--jobs N] [--sdl2-dir DIR] [--revision REV] [--version VER]
 #
 # Environment:
 #   SDL2_DIR   path to SDL2's cmake package dir (the system one on Linux,
@@ -18,7 +18,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+source "${SCRIPT_DIR}/cartridge.sh"
 
+CARTRIDGE="usa"
 ROM="${NESRECOMP_ROM:-${ROOT}/roms/Super Dodge Ball (USA).nes}"
 GAME_CONFIG="${NESRECOMP_GAME_CONFIG:-${ROOT}/src/game.toml}"
 RECOMP_UI="${NESRECOMP_RECOMP_UI:-${ROOT}/external/recomp-ui}"
@@ -34,16 +36,30 @@ EXE_NAME="$(tr -d '[:space:]' < "${SCRIPT_DIR}/exe.name")"
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --rom)       ROM="$2"; shift 2 ;;
-        --build-dir) BUILD_DIR="$2"; shift 2 ;;
-        --jobs)      JOBS="$2"; shift 2 ;;
-        --sdl2-dir)  SDL2_DIR="$2"; export SDL2_DIR; shift 2 ;;
-        --version)   VERSION="$2"; shift 2 ;;
-        --revision)  REVISION="$2"; shift 2 ;;
-        -h|--help)   sed -n '2,20p' "$0"; exit 0 ;;
+        --cartridge)  CARTRIDGE="$2"; shift 2 ;;
+        --rom)        ROM="$2"; shift 2 ;;
+        --build-dir)  BUILD_DIR="$2"; shift 2 ;;
+        --jobs)       JOBS="$2"; shift 2 ;;
+        --sdl2-dir)   SDL2_DIR="$2"; export SDL2_DIR; shift 2 ;;
+        --version)    VERSION="$2"; shift 2 ;;
+        --revision)   REVISION="$2"; shift 2 ;;
+        -h|--help)    sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+
+# --cartridge sets the ROM, the config and the display name together, and is
+# the normal way to call this. --rom / --game-config (or their environment
+# equivalents) override the individual fields, which is how a release is built
+# from a patched or renamed image: when one is overridden the cartridge spec
+# is not applied, so a JP build with --rom set to a USA file is a deliberate
+# override and not a mistake.
+if [ "${CARTRIDGE}" = "jp" ] && [ -z "${NESRECOMP_ROM:-}" ] \
+   && [ -z "${NESRECOMP_GAME_CONFIG:-}" ]; then
+    mapfile -t _SPEC < <(cartridge_spec jp)
+    ROM="${ROOT}/${_SPEC[0]}"
+    GAME_CONFIG="${ROOT}/${_SPEC[1]}"
+fi
 
 cd "${ROOT}"
 
@@ -128,6 +144,14 @@ echo "    revision ${REVISION}"
 echo "    rom      ${ROM}"
 echo "    build    ${BUILD_DIR}"
 
+# The JP release uses its own box art (boxart-jp.tga, drawn with the Japanese
+# title and an in-game screenshot). The USA one uses docs/assets/boxart.tga.
+if [ "${CARTRIDGE}" = "jp" ]; then
+    BOXART="${ROOT}/docs/assets/boxart-jp.tga"
+else
+    BOXART="${ROOT}/docs/assets/boxart.tga"
+fi
+
 cmake -S "${ROOT}" -B "${BUILD_DIR}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DNESRECOMP_ROM="${ROM}" \
@@ -138,7 +162,7 @@ cmake -S "${ROOT}" -B "${BUILD_DIR}" \
     -DNESRECOMP_BUILD_REVISION="${REVISION}" \
     -DNESRECOMP_EXE_NAME="${EXE_NAME}" \
     -DSDL2_DIR="${SDL2_DIR}" \
-    -DNESRECOMP_BOXART="${ROOT}/docs/assets/boxart.tga"
+    -DNESRECOMP_BOXART="${BOXART}"
 
 echo "=== Building ==="
 cmake --build "${BUILD_DIR}" --parallel "${JOBS}"

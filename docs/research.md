@@ -6145,3 +6145,97 @@ copy of the old bank's bytes) was considered and is not implemented: it adds
 a CHR snapshot cache for a cosmetic-first impression that only changes how
 long a dead sprite lingers.
 
+## 41. The Japanese original: same engine, five hook sites moved, byte-identical gates
+
+The Japanese cartridge is not a separate game. It is the same MMC1 board, the
+same PRG/CHR split, the same `$0200` OAM layout, the same `$0618` display
+records, the same code in 19.96%-different bytes. The interesting thing is
+*how* different, because that decides what needed to change in this project.
+
+**19.96% of the payload differs.** Bank 5 — the whole sprite system
+(`$8116`/`$8200`/`$8231`/`$8338`/`$8483`/`$84B6`/`$8302`, the ten sites the
+character-flicker mod hooks) — is byte-identical apart from 31 bytes of tables
+at `$84F5-$853F` and `$8299` (team/skin palettes). Banks 3, 4 and 7 are
+shifted by localization data sizes: bank 4 by -$D0, bank 7 by +$6D from
+`$E34A` onward, bank 3 by -0x1A from `$9699`. The routines themselves are the
+same instructions, verified by disassembly at each pair.
+
+**Five hook sites move; seven do not.** All twelve sites' 10-byte content
+keys are identical between the cartridges, so the crc32 values in
+`src/game.jp.toml` are the same numbers as `src/game.toml`:
+
+| Site | US → JP | Bank | What it is |
+|---|---|---|---|
+| `$A2F7`→`$A227` | 4 | OAM cursor bump (character emitter) |
+| `$A330`→`$A260` | 4 | OAM cursor bump (second strip emitter) |
+| `$96B9`→`$969F` | 3 | floating damage-number bump (ADC #$08) |
+| `$A394`→`$A2C4` | 4 | block-copy per-sprite advance |
+| `$E378`→`$E3E5` | 7 | display-list cull target ($E34A → $E3B7) |
+
+**The fix is to resolve hooks by content key, not by address.** `src/sdb_host_extras.c:3887`
+calls `sdb_site_addr(crc, fallback)`, which scans the program's own declared
+`cyc_native_hook_sites[]` for the site with the matching crc32 and returns
+its address. The constants stay as the fallback: a build whose `game.toml`
+declares no such site is a misconfiguration, and `cyc_hooks_validate` refuses
+it loudly rather than binding a plugin to whatever happens to be at that
+address. Two plugins share site `$8231` — a site with an `id` would accept
+only one — so content-key resolution was chosen over `id`-based binding.
+
+**The camera clamp is identical.** The JP cartridge has the same
+`$A6AF`/`$E6AB` instruction sequence: `LDA #$28 / CMP $61 / BCC` for the left
+bound, `LDA #$E0` for the right, i.e. `$C3` clamped to `[40, 224]` with the
+same one-sided behaviour. Measured `$C3` range over 3457 in-match samples is
+`[32, 216]` on both cartridges, so every widescreen constant (`SDB_WS_CAM_MIN`,
+`SDB_WS_CAM_MAX`, `[40,480)`) applies unchanged. This was verified by
+disassembly — the instruction sequence is byte-identical.
+
+**The mod packages need a `[[target]]` per cartridge.** A build's mod identity
+is the payload CRC-32 of the ROM it was compiled from (`CYC_MOD_ROM_CRC32` —
+`689971f9` for USA, `62c67984` for JP). The engine's `mod_runtime.cpp` checks
+each manifest's `[[target]]` against the running binary's identity, so a JP
+build reports every feature as unsupported until the package names both
+cartridges. Six packages, each gained one line: `rom_crc32 = "62c67984"`.
+
+**The cheat file is named after the ROM.** `sdb_cheats_load_default()` builds
+the default path from `cyc_native_display_name`, so a JP build looks for
+`cheats/Nekketsu Koukou Dodgeball-bu (Japan).cht` and gets an empty menu when
+there is no such file, instead of arming USA RAM addresses (`$058B:FF`,
+`$043B:00`, etc.) into a Japanese game where those addresses mean other
+things. The USA name and the shipped file's name are the same string, so
+nothing changes for the USA build.
+
+**What the gates say.** Same vectors, same `--ram-init zeros`, same
+`--present-every 1` as the USA baselines:
+
+- Gate 1 — `--frame-log` over 1200 frames of `sdb_sweep` is byte-identical
+  with the presentation mods on vs off (flicker culling off).
+- Gate 2 — `native_cols.py` on JP with flicker **on**: 0 own-run pixels
+  (identical to USA). Flicker **off**: JP 21, USA 116 — both broken, the
+  documented ownership-map/layer interaction, not a JP regression.
+- Gate 3 — `margin_track.py` on JP: 1 `cshift` on 800 frames (USA reads 20+
+  on the same window).
+- Bounds gate — 0 frames carry ink past `[40,480)` at 16:9 on JP.
+- Layer order — 0 of 800 frames out of order on JP.
+- Anchor gate — PASS at 32:9 on JP (one anchor value, 0 court-off-picture
+  frames, machine's 256 columns identical on 770/770); positive control
+  correctly FAILS against the follow capture (12 anchor values).
+- `drawn`/`off-edge` byte-identical between `camera = locked` and
+  `camera = follow` on JP (52540 / 2112), as the anchor contract requires.
+
+**The launcher verifies the ROM this binary was built from.** Each binary
+bakes in `CYC_LAUNCHER_ROM_SHA256` — the payload SHA-256 of its own
+cartridge — and the launcher hashes the picked file's payload and compares.
+`build-jp/nes_game` + JP ROM = "ROM verified"; the same binary + USA ROM,
+or `build-cycle/nes_game` + JP ROM, is `LNG_ROM_WRONG`. A build cannot run
+the other cartridge through the launcher, and it should not: the mod identity
+is the build's own payload CRC, which is why each package needs a
+`[[target]]` per cartridge.
+
+**A Japanese 4-player code exists; a Japanese cheat file did not.** `GEUOLZZA`,
+an 8-char Game Genie code, enables the hidden 4-player Bean Ball mode on
+either cartridge (documented on The Cutting Room Floor and in OpenEmu's
+FCEU-Core source). It is in `cheats/Nekketsu Koukou Dodgeball-bu (Japan).cht`.
+No health, lives or score codes exist for the JP cartridge in any public
+database; the USA file's thirteen RAM addresses are deliberately not carried
+over.
+

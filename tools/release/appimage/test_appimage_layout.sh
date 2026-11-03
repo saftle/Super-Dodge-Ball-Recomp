@@ -18,8 +18,10 @@ set -eu
 
 APP_DIR=""
 ROM=""
+CARTRIDGE="usa"
 while [ $# -gt 0 ]; do
     case "$1" in
+        --cartridge) CARTRIDGE="$2"; shift 2 ;;
         --rom) ROM="$2"; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) APP_DIR="$1"; shift ;;
@@ -70,6 +72,12 @@ fi
 tmp=$(mktemp -d)
 trap 'chmod -R u+w "${appdir}" "${tmp}" 2>/dev/null || true; rm -rf "${tmp}"' EXIT HUP INT TERM
 
+# The runtime dir slug: super-dodge-ball-recomp for USA, nekketsu-koukou-dodgeball-bu for Japan.
+# AppRun substitutes @SLUG@ to form the writable copy directory; this test
+# looks in the same place so the two must agree.
+SLUG="super-dodge-ball-recomp"
+if [ "${CARTRIDGE}" = "jp" ]; then SLUG="nekketsu-koukou-dodgeball-bu"; fi
+
 # The payload must be read-only while the game runs, or the test proves
 # nothing: the whole point is that the payload cannot be written to.
 before="${tmp}/before.sha"
@@ -110,7 +118,7 @@ fi
 # 2. The positive check: the settings file and the mod state were written to
 #    a writable directory. A game running from inside the payload writes
 #    neither, and this is the assertion the reference test is missing.
-runtime="${state}/.super-dodge-ball-recomp"
+runtime="${state}/.${SLUG}"
 if [ ! -f "${runtime}/config.ini" ]; then
     echo "the run left no config.ini in a writable directory" >&2
     echo "runtime dir: ${runtime}" >&2

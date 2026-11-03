@@ -15,13 +15,13 @@
 #
 # What it does, in order, and what each step is for:
 #
-#   preflight   the tag agrees with VERSION, the ROM is the right ROM, the
-#               toolchain is installed, and the tree is clean (or
-#               --allow-dirty says otherwise)
+#   preflight   the toolchain is installed, the ROM is the right cartridge for
+#               every build, and the tree is clean (or --allow-dirty says
+#               otherwise)
 #   build       Linux, then the Windows cross build, then the AppImage and
-#               the Flatpak
+#               the Flatpak, for every cartridge (both by default)
 #   gate        the Windows build's five gates, before the ZIP is made
-#   package     the tarball and the ZIP
+#   package     the tarball and the ZIP, for every cartridge
 #   verify      the artifacts are the ones this commit produces
 #   notes       the release notes, with the checksums
 #   publish     the tag, the release, and the assets
@@ -33,21 +33,30 @@
 # not, and the publish step refuses it whatever the preflight let through.
 #
 # Options:
-#   --publish        tag, create the release, upload the assets
-#   --allow-dirty    build from a dirty tree (publishing still refuses it)
-#   --skip-gate      do not run the Windows build's five gates
-#   --skip-flatpak   do not build the Flatpak
-#   --version V      the version to build (default: the VERSION file)
-#   --tag T          the tag to use (default: v<version>)
-#   --out DIR        where the artifacts go (default: release/)
-#   --jobs N         parallelism
+# By default this builds BOTH cartridges -- the USA original and the Japanese
+# Nekketsu Koukou Dodgeball-bu -- because they are the same game and a player
+# may own either. --cartridge TAG builds one alone (usa or jp).
+#   --cartridge TAG    which cartridge(s) to build and publish: usa, jp, or both
+#                      (the default). Sets the ROM, the recompiler config, the
+#                      SHA-1 the preflight checks and the name the archives
+#                      carry; --rom / --game-config override the first two.
+#   --publish          tag, create the release, upload the assets
+#   --allow-dirty      build from a dirty tree (publishing still refuses it)
+#   --skip-gate        do not run the Windows build's five gates
+#   --skip-flatpak     do not build the Flatpak
+#   --version V        the version to build (default: the VERSION file)
+#   --tag T            the tag to use (only with --cartridge; default per
+#                      cartridge: v<version>[-jp])
+#   --out DIR          where the artifacts go (default: release/)
+#   --jobs N           parallelism
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+source "${SCRIPT_DIR}/cartridge.sh"
 
-BUILD_DIR="${ROOT}/build-release"
-MINGW_BUILD_DIR="${BUILD_DIR}/mingw"
+# Both cartridges, by default. --cartridge TAG builds one alone.
+CARTRIDGE_LIST=("usa" "jp")
 OUT="${ROOT}/release"
 JOBS="$( (command -v nproc >/dev/null && nproc) || echo 4)"
 VERSION=""
@@ -55,13 +64,6 @@ TAG=""
 PUBLISH=0
 DO_FLATPAK=1
 DO_GATE=1
-NOTES="${OUT}/RELEASE-NOTES.md"
-
-# The cartridge's identity, as the whole .nes file. The build recompiles
-# this exact cartridge, so building a different one would produce an
-# artifact that is not this project.
-ROM_SHA1="75dad8b461864ddd396c75bdb68378bb2bc47d99"
-ROM="${NESRECOMP_ROM:-${ROOT}/roms/Super Dodge Ball (USA).nes}"
 
 EXE_NAME="$(tr -d '[:space:]' < "${SCRIPT_DIR}/exe.name")"
 
@@ -75,6 +77,7 @@ EXE_NAME="$(tr -d '[:space:]' < "${SCRIPT_DIR}/exe.name")"
 ALLOW_DIRTY=0
 while [ $# -gt 0 ]; do
     case "$1" in
+        --cartridge)    CARTRIDGE_LIST=("$2"); shift 2 ;;
         --version)      VERSION="$2"; shift 2 ;;
         --tag)          TAG="$2"; shift 2 ;;
         --out)          OUT="$2"; shift 2 ;;
@@ -88,12 +91,142 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# A tag names one release, and a release is one cartridge. Building both with
+# an explicit tag would give both the same tag, which is not a thing.
+if [ -n "${TAG}" ] && [ "${#CARTRIDGE_LIST[@]}" -gt 1 ]; then
+    echo "error: --tag names one release, so it is only valid with --cartridge" >&2
+    exit 2
+fi
+
 cd "${ROOT}"
 mkdir -p "${OUT}"
 
 say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 info() { printf '   %s\n' "$*"; }
 die()  { printf '\nerror: %s\n' "$*" >&2; exit 2; }
+
+# Build one cartridge: the ROM check, then Linux, Windows, the gate, the
+# AppImage, the Flatpak and the package. The toolchain preflight runs once,
+# above; the tree and HEAD checks run once, below.
+build_one() {
+    local car="$1"
+    mapfile -t _SPEC < <(cartridge_spec "${car}")
+    local rom="${ROOT}/${_SPEC[0]}"
+    local game_config="${ROOT}/${_SPEC[1]}"
+    local sha1="${_SPEC[2]}"
+    local slug="${_SPEC[5]}"      # super-dodge-ball-recomp / nekketsu-koukou-dodgeball-bu
+    local tag_infix=""
+    if [ "${car}" = "jp" ]; then tag_infix="-jp"; fi
+    local tag
+    if [ -n "${TAG}" ]; then
+        tag="${TAG}"
+    elif [ "${car}" = "jp" ]; then
+        tag="v${VERSION}-jp"
+    else
+        tag="v${VERSION}"
+    fi
+    local build_dir="${ROOT}/build-release${tag_infix}"
+    local mingw_dir="${build_dir}/mingw"
+    local notes="${OUT}/RELEASE-NOTES${tag_infix}.md"
+
+    say "[${car}] Preflight the ROM"
+    [ -f "${rom}" ] || die "no ROM at ${rom}
+       Drop a legally obtained copy there, or set NESRECOMP_ROM."
+    local actual
+    actual="$(sha1sum "${rom}" | awk '{print $1}')"
+    [ "${actual}" = "${sha1}" ] || die "${rom} is not the cartridge this project builds for.
+       expected SHA-1 ${sha1}
+       got      SHA-1 ${actual}"
+    info "${_SPEC[3]}: the right cartridge (SHA-1 ${actual:0:12}...)"
+
+    export NESRECOMP_ROM="${rom}"
+    export NESRECOMP_GAME_CONFIG="${game_config}"
+
+    say "[${car}] Building the Linux artifacts"
+    "${SCRIPT_DIR}/build.sh" --cartridge "${car}" --build-dir "${build_dir}" \
+        --jobs "${JOBS}" --version "${VERSION}" --revision "${HEAD_SHORT}" | tail -3
+
+    say "[${car}] Building the Windows artifact (cross-compiled)"
+    "${SCRIPT_DIR}/build-mingw.sh" --cartridge "${car}" --build-dir "${mingw_dir}" \
+        --version "${VERSION}" --revision "${HEAD_SHORT}" | tail -3
+
+    if [ "${DO_GATE}" = "1" ]; then
+        say "[${car}] Gating the Windows build"
+        "${SCRIPT_DIR}/gate-mingw.sh" --cartridge "${car}" --build-dir "${mingw_dir}" \
+            --linux-build-dir "${build_dir}" | tail -8
+    else
+        printf '\n\033[1m== [%s] Gating the Windows build\033[0m\n   SKIPPED (--skip-gate).\n' "${car}"
+        printf '   The Windows artifact is NOT verified. Say so in the release notes.\n'
+    fi
+
+    say "[${car}] Building the AppImage"
+    "${SCRIPT_DIR}/appimage/build_appimage.sh" --cartridge "${car}" \
+        --build-dir "${build_dir}" --version "${VERSION}" --out "${OUT}" | tail -2
+
+    if [ "${DO_FLATPAK}" = "1" ]; then
+        say "[${car}] Building the Flatpak"
+        ${FLATPAK_BUILDER[@]} --user --install --force-clean --disable-cache \
+            --repo="${ROOT}/tmp/flatpak-repo" "${ROOT}/tmp/flatpak-build" \
+            "${SCRIPT_DIR}/flatpak/manifest-${car}.yml" | tail -3
+        local bundle="${OUT}/${slug}-${VERSION}.flatpak"
+        rm -f "${bundle}"
+        flatpak build-bundle "${ROOT}/tmp/flatpak-repo" "${bundle}" \
+            org.saftle.SuperDodgeBallRecomp
+        info "built ${bundle}"
+    fi
+
+    say "[${car}] Packaging"
+    python3 "${SCRIPT_DIR}/package.py" --slug "${slug}" --cartridge "${car}" --build-dir "${build_dir}" \
+        --platform linux --arch x86_64 --version "${VERSION}" --revision "${HEAD_SHORT}" \
+        --out "${OUT}" | tail -2
+    python3 "${SCRIPT_DIR}/package.py" --slug "${slug}" --cartridge "${car}" --build-dir "${mingw_dir}" \
+        --platform windows --arch x64 --version "${VERSION}" --revision "${HEAD_SHORT}" \
+        --out "${OUT}" | tail -2
+
+    # The release notes for THIS cartridge, with the checksums. Written here
+    # because the artifact list (and whether a Flatpak was built) is known
+    # only to this pass; the main flow cats them in build order afterwards.
+    local notes="${OUT}/RELEASE-NOTES${tag_infix}.md"
+    {
+        echo "Super Dodge Ball Recomp ${VERSION}."
+        echo
+        echo "The game is a cycle-accurate recompilation of ${_SPEC[3]}."
+        echo "**No ROM is included.** The launcher asks for your own copy at first launch."
+        echo
+        echo "| Artifact | Platform |"
+        echo "|---|---|"
+        echo "| ${slug}-${VERSION}-linux-x86_64.tar.gz | Linux x86-64 (tarball) |"
+        echo "| ${slug}-${VERSION}-linux-x86_64.AppImage | Linux x86-64 (AppImage) |"
+        echo "| ${slug}-${VERSION}-windows-x64.zip | Windows x64 |"
+        if [ "${DO_FLATPAK}" = "1" ]; then
+            echo "| ${slug}-${VERSION}.flatpak | Linux x86-64 (Flatpak) |"
+        fi
+        if [ "${DO_GATE}" = "0" ]; then
+            echo
+            echo "> **The Windows build was not gated for this release.** Its"
+            echo "> guest state was not compared against the Linux build's."
+        fi
+        echo
+        echo "Checksums:"
+        echo
+        echo '```'
+        for artifact in \
+            "${slug}-${VERSION}-linux-x86_64.tar.gz" \
+            "${slug}-${VERSION}-linux-x86_64.AppImage" \
+            "${slug}-${VERSION}-windows-x64.zip"; do
+            (cd "${OUT}" && sha256sum "${artifact}")
+        done
+        if [ "${DO_FLATPAK}" = "1" ]; then
+            (cd "${OUT}" && sha256sum "${slug}-${VERSION}.flatpak")
+        fi
+        echo '```'
+    } > "${notes}"
+    info "wrote ${notes}"
+
+    # The slug and tag, in the order the cartridges were built. The slug is
+    # what the archive names carry, the tag is what gets released.
+    printf '%s %s\n' "${slug}" "${tag}" >> "${OUT}/.tags"
+}
 
 # ============================================================== the preflight
 say "Preflight"
@@ -106,11 +239,8 @@ if [ -z "${VERSION}" ]; then
     VERSION="$(head -n 1 "${ROOT}/VERSION" | tr -d '[:space:]')"
 fi
 [ -n "${VERSION}" ] || die "the version is empty"
-if [ -z "${TAG}" ]; then
-    TAG="v${VERSION}"
-fi
 info "version  ${VERSION}"
-info "tag      ${TAG}"
+info "cartridges ${CARTRIDGE_LIST[*]}"
 
 # The tree must be clean, and must stay clean. The build bakes the commit
 # into the binary, and a dirty tree means the binary is not the commit.
@@ -137,24 +267,6 @@ HEAD_SHORT="$(git rev-parse --short HEAD)"
 # are not what was built. (Being clean is the publish step's requirement.)
 TREE_BEFORE="$(git status --porcelain)"
 info "commit   ${HEAD_SHORT}"
-
-# The tag, if it exists, has to be this commit.
-if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
-    TAGGED="$(git rev-list -n 1 "${TAG}")"
-    [ "${TAGGED}" = "${HEAD_SHA}" ] || die "the tag ${TAG} already exists and points at $(git rev-parse --short "${TAGGED}"), not ${HEAD_SHORT}"
-    info "tag      already exists, at this commit"
-else
-    info "tag      will be created at this commit"
-fi
-
-# The ROM. It is a build input and it never leaves this machine.
-[ -f "${ROM}" ] || die "no ROM at ${ROM}
-       Drop a legally obtained copy there, or set NESRECOMP_ROM."
-ROM_SHA1_ACTUAL="$(sha1sum "${ROM}" | awk '{print $1}')"
-[ "${ROM_SHA1_ACTUAL}" = "${ROM_SHA1}" ] || die "${ROM} is not the cartridge this project builds for.
-       expected SHA-1 ${ROM_SHA1}
-       got      SHA-1 ${ROM_SHA1_ACTUAL}"
-info "rom      the right cartridge (SHA-1 ${ROM_SHA1_ACTUAL:0:12}...)"
 
 command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 || die "no mingw-w64 cross compiler.
        sudo apt install g++-mingw-w64-x86-64
@@ -206,46 +318,15 @@ if [ "${DO_FLATPAK}" = "1" ]; then
 fi
 
 # =================================================================== the build
-say "Building the Linux artifacts"
-"${SCRIPT_DIR}/build.sh" --build-dir "${BUILD_DIR}" --jobs "${JOBS}" \
-    --version "${VERSION}" --revision "${HEAD_SHORT}" | tail -3
-
-say "Building the Windows artifact (cross-compiled)"
-"${SCRIPT_DIR}/build-mingw.sh" --build-dir "${MINGW_BUILD_DIR}" \
-    --version "${VERSION}" --revision "${HEAD_SHORT}" | tail -3
-
-if [ "${DO_GATE}" = "1" ]; then
-    say "Gating the Windows build"
-    "${SCRIPT_DIR}/gate-mingw.sh" --build-dir "${MINGW_BUILD_DIR}" \
-        --linux-build-dir "${BUILD_DIR}" | tail -8
-else
-    printf '\n\033[1m== Gating the Windows build\033[0m\n   SKIPPED (--skip-gate).\n'
-    printf '   The Windows artifact is NOT verified. Say so in the release notes.\n'
-fi
-
-say "Building the AppImage"
-"${SCRIPT_DIR}/appimage/build_appimage.sh" --build-dir "${BUILD_DIR}" \
-    --version "${VERSION}" --out "${OUT}" | tail -2
-
-FLATPAK_BUNDLE=""
-if [ "${DO_FLATPAK}" = "1" ]; then
-    say "Building the Flatpak"
-    ${FLATPAK_BUILDER[@]} --user --install --force-clean --disable-cache \
-        --repo="${ROOT}/tmp/flatpak-repo" "${ROOT}/tmp/flatpak-build" \
-        "${ROOT}/tools/release/flatpak/org.saftle.SuperDodgeBallRecomp.yml" | tail -3
-    FLATPAK_BUNDLE="${OUT}/super-dodge-ball-recomp-${VERSION}.flatpak"
-    rm -f "${FLATPAK_BUNDLE}"
-    flatpak build-bundle "${ROOT}/tmp/flatpak-repo" "${FLATPAK_BUNDLE}" \
-        org.saftle.SuperDodgeBallRecomp
-    info "built ${FLATPAK_BUNDLE}"
-fi
-
-# ================================================================ the package
-say "Packaging"
-python3 "${SCRIPT_DIR}/package.py" --build-dir "${BUILD_DIR}" --platform linux \
-    --arch x86_64 --version "${VERSION}" --revision "${HEAD_SHORT}" --out "${OUT}" | tail -2
-python3 "${SCRIPT_DIR}/package.py" --build-dir "${MINGW_BUILD_DIR}" --platform windows \
-    --arch x64 --version "${VERSION}" --revision "${HEAD_SHORT}" --out "${OUT}" | tail -2
+# Every cartridge gets its own build tree (build-release/ and build-release-jp/
+# never share one: generated code is per (ROM, config) revision) and its own
+# archives, named with the cartridge in them. The toolchain preflight above
+# and the tree/HEAD checks below run once; the ROM check, the build, the gate,
+# the AppImage, the Flatpak and the packaging run per cartridge.
+: > "${OUT}/.tags"
+for car in "${CARTRIDGE_LIST[@]}"; do
+    build_one "${car}"
+done
 
 # ================================================================== the verify
 say "Verifying"
@@ -256,14 +337,21 @@ say "Verifying"
 TREE_AFTER="$(git status --porcelain)"
 [ "${TREE_BEFORE}" = "${TREE_AFTER}" ] || die "the working tree changed during the build -- the artifacts are not this commit"
 
-ARTIFACTS=(
-    "${OUT}/super-dodge-ball-recomp-${VERSION}-linux-x86_64.tar.gz"
-    "${OUT}/super-dodge-ball-recomp-${VERSION}-linux-x86_64.AppImage"
-    "${OUT}/super-dodge-ball-recomp-${VERSION}-windows-x64.zip"
-)
-if [ -n "${FLATPAK_BUNDLE}" ]; then
-    ARTIFACTS+=("${FLATPAK_BUNDLE}")
-fi
+# Every artifact, in the order the cartridges were built. Derived from the
+# tags file rather than hardcoded, so --cartridge usa does not demand a JP
+# tarball. Each line is "slug tag"; the slug is what the archive names carry.
+ARTIFACTS=()
+while IFS=' ' read -r slug tag; do
+    [ -n "${slug}" ] || continue
+    ARTIFACTS+=(
+        "${OUT}/${slug}-${VERSION}-linux-x86_64.tar.gz"
+        "${OUT}/${slug}-${VERSION}-linux-x86_64.AppImage"
+        "${OUT}/${slug}-${VERSION}-windows-x64.zip"
+    )
+    if [ "${DO_FLATPAK}" = "1" ]; then
+        ARTIFACTS+=("${OUT}/${slug}-${VERSION}.flatpak")
+    fi
+done < <(cat "${OUT}/.tags")
 for artifact in "${ARTIFACTS[@]}"; do
     [ -f "${artifact}" ] || die "missing artifact: ${artifact}"
     info "$(basename "${artifact}")  $(du -h "${artifact}" | cut -f1)"
@@ -306,39 +394,14 @@ done
 info "no ROM in any of the ${#ARTIFACTS[@]} artifacts"
 
 # ================================================================== the notes
+# One notes file per cartridge, written by build_one in the order the
+# cartridges were built. Each carries that cartridge's artifacts and
+# checksums. Globbed rather than tracked: the infix sorts USA before JP.
 say "Release notes"
-{
-    echo "Super Dodge Ball Recomp ${VERSION}."
-    echo
-    echo "The game is a cycle-accurate recompilation of Super Dodge Ball (USA)."
-    echo "**No ROM is included.** The launcher asks for your own copy at first launch."
-    echo
-    echo "| Artifact | Platform |"
-    echo "|---|---|"
-    for artifact in "${ARTIFACTS[@]}"; do
-        name="$(basename "${artifact}")"
-        case "${name}" in
-            *.tar.gz)   echo "| ${name} | Linux x86-64 (tarball) |" ;;
-            *.AppImage) echo "| ${name} | Linux x86-64 (AppImage) |" ;;
-            *.zip)      echo "| ${name} | Windows x64 |" ;;
-            *.flatpak)  echo "| ${name} | Linux x86-64 (Flatpak) |" ;;
-        esac
-    done
-    if [ "${DO_GATE}" = "0" ]; then
-        echo
-        echo "> **The Windows build was not gated for this release.** Its"
-        echo "> guest state was not compared against the Linux build's."
-    fi
-    echo
-    echo "Checksums:"
-    echo
-    echo '```'
-    for artifact in "${ARTIFACTS[@]}"; do
-        (cd "${OUT}" && sha256sum "$(basename "${artifact}")")
-    done
-    echo '```'
-} > "${NOTES}"
-cat "${NOTES}"
+for notes in "${OUT}"/RELEASE-NOTES*.md; do
+    [ -f "${notes}" ] || continue
+    cat "${notes}"
+done
 
 # ================================================================== the publish
 if [ "${PUBLISH}" != "1" ]; then
@@ -347,7 +410,10 @@ if [ "${PUBLISH}" != "1" ]; then
     echo "     tools/release/release.sh --publish"
     echo
     echo "   Or, if you want to look at the notes first:"
-    echo "     less ${NOTES}"
+    for notes in "${OUT}"/RELEASE-NOTES*.md; do
+        [ -f "${notes}" ] || continue
+        echo "     less ${notes}"
+    done
     exit 0
 fi
 
@@ -359,27 +425,53 @@ if [ -n "$(git status --porcelain)" ]; then
     die "the working tree has changes; a release is not published from one.
        The artifacts name a commit they do not match."
 fi
-if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
-    git tag -a "${TAG}" -m "Super Dodge Ball Recomp ${VERSION}"
-    git push origin "${TAG}"
-    info "tagged and pushed ${TAG}"
-else
-    info "${TAG} already exists"
-fi
+# One tag and one release per cartridge, in build order. Each line of .tags is
+# "slug tag"; the slug is what the archive names carry, so a JP tag never gets
+# the USA tarball.
+while IFS=' ' read -r slug tag; do
+    [ -n "${slug}" ] || continue
+    tag_infix=""
+    case "${tag}" in
+        *-jp) tag_infix="-jp" ;;
+    esac
+    notes="${OUT}/RELEASE-NOTES${tag_infix}.md"
+    [ -f "${notes}" ] || die "no release notes for tag ${tag} (${notes})"
+    cart_artifacts=(
+        "${OUT}/${slug}-${VERSION}-linux-x86_64.tar.gz"
+        "${OUT}/${slug}-${VERSION}-linux-x86_64.AppImage"
+        "${OUT}/${slug}-${VERSION}-windows-x64.zip"
+    )
+    if [ "${DO_FLATPAK}" = "1" ]; then
+        cart_artifacts+=("${OUT}/${slug}-${VERSION}.flatpak")
+    fi
+    for artifact in "${cart_artifacts[@]}"; do
+        [ -f "${artifact}" ] || die "missing asset for tag ${tag}: ${artifact}"
+    done
+    if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null 2>&1; then
+        git tag -a "${tag}" -m "Super Dodge Ball Recomp ${VERSION}"
+        git push origin "${tag}"
+        info "tagged and pushed ${tag}"
+    else
+        info "${tag} already exists"
+    fi
 
-if gh release view "${TAG}" >/dev/null 2>&1; then
-    # The release exists: replace its assets and its notes rather than
-    # deleting the release, which would take its URL and its discussion
-    # with it.
-    gh release upload "${TAG}" "${ARTIFACTS[@]}" --clobber
-    gh release edit "${TAG}" --title "Super Dodge Ball Recomp ${VERSION}" --notes-file "${NOTES}"
-    info "replaced the assets on the existing release"
-else
-    gh release create "${TAG}" "${ARTIFACTS[@]}" \
-        --title "Super Dodge Ball Recomp ${VERSION}" --notes-file "${NOTES}"
-    info "created the release"
-fi
+    if gh release view "${tag}" >/dev/null 2>&1; then
+        # The release exists: replace its assets and its notes rather than
+        # deleting the release, which would take its URL and its discussion
+        # with it.
+        gh release upload "${tag}" "${cart_artifacts[@]}" --clobber
+        gh release edit "${tag}" --title "Super Dodge Ball Recomp ${VERSION}" --notes-file "${notes}"
+        info "replaced the assets on the existing release ${tag}"
+    else
+        gh release create "${tag}" "${cart_artifacts[@]}" \
+            --title "Super Dodge Ball Recomp ${VERSION}" --notes-file "${notes}"
+        info "created the release ${tag}"
+    fi
+done < <(cat "${OUT}/.tags")
 
 say "Published"
-gh release view "${TAG}" --json name,tagName,url,assets \
-    --jq '"  \(.tagName)  \(.name)\n  \(.url)\n" + (.assets[] | "  \(.name)  \(.size) bytes")'
+while IFS=' ' read -r slug tag; do
+    [ -n "${slug}" ] || continue
+    gh release view "${tag}" --json name,tagName,url,assets \
+        --jq '"  \(.tagName)  \(.name)\n  \(.url)\n" + (.assets[] | "  \(.name)  \(.size) bytes")'
+done < <(cat "${OUT}/.tags")

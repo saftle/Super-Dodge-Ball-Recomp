@@ -58,6 +58,7 @@
 
 #include "cyc_host_extras.h"
 #include "cyc_mod.h"
+#include "cyc_recomp.h"
 #include "cyc_tcp.h"
 #include "mod_runtime.h"
 #include "recomp_runtime_ui.h"
@@ -659,20 +660,33 @@ void sdb_cheats_report(void)
  * the launcher runs nes_game with build-cycle/ as its working directory. This
  * is the launcher's default, not a CLI form - `--cheats` takes a value, because
  * a developer running a headless A/B wants to say WHICH file and not have one
- * picked for them by a directory listing. */
+ * picked for them by a directory listing.
+ *
+ * The default is named after the ROM this binary was compiled from (game.toml's
+ * display name), not fixed: a cheat file is a RAM map, and the USA file's
+ * addresses mean other things in the Japanese build. A build with no file of
+ * its own therefore runs without cheats instead of arming codes that write
+ * wherever those addresses happen to land. The USA name and the shipped file's
+ * name are the same string, so nothing changes for the USA build. */
 int sdb_cheats_load_default(void)
 {
-    static const char *names[] = {
-        "cheats/Super Dodge Ball (USA).cht",
-        "cheats/super-dodge-ball.cht",
-        "../cheats/Super Dodge Ball (USA).cht",
-    };
-    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+    char named[2][512];
+    const char *names[3];
+    size_t n = 0;
+    const char *game = cyc_native_display_name;
+    if (game && *game) {
+        snprintf(named[0], sizeof named[0], "cheats/%s.cht", game);
+        snprintf(named[1], sizeof named[1], "../cheats/%s.cht", game);
+        names[n++] = named[0];
+        names[n++] = named[1];
+    }
+    names[n++] = "cheats/super-dodge-ball.cht";
+    for (size_t i = 0; i < n; i++) {
         FILE *f = fopen(names[i], "r");
         if (f) { fclose(f); return sdb_load_cht(names[i]); }
     }
-    fprintf(stderr, "cheats: no cheat file found (looked for cheats/Super Dodge "
-                    "Ball (USA).cht and two variants)\n");
+    fprintf(stderr, "cheats: no cheat file found (looked for cheats/%s.cht)\n",
+            game && *game ? game : "super-dodge-ball");
     return 0;
 }
 

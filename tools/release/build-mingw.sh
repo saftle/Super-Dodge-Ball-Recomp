@@ -8,8 +8,8 @@
 # has to hold it.
 #
 # Usage:
-#   tools/release/build-mingw.sh [--rom PATH] [--build-dir DIR] [--jobs N]
-#                                [--version VER] [--revision REV]
+#   tools/release/build-mingw.sh [--cartridge TAG] [--rom PATH] [--build-dir DIR]
+#                                [--jobs N] [--version VER] [--revision REV]
 #
 #   --build-dir DIR   where the Windows build tree goes
 #                     (default: build-release/mingw)
@@ -20,7 +20,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+source "${SCRIPT_DIR}/cartridge.sh"
 
+CARTRIDGE="usa"
 ROM="${NESRECOMP_ROM:-${ROOT}/roms/Super Dodge Ball (USA).nes}"
 GAME_CONFIG="${NESRECOMP_GAME_CONFIG:-${ROOT}/src/game.toml}"
 RECOMP_UI="${NESRECOMP_RECOMP_UI:-${ROOT}/external/recomp-ui}"
@@ -37,15 +39,25 @@ EXE_NAME="$(tr -d '[:space:]' < "${SCRIPT_DIR}/exe.name")"
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --rom)       ROM="$2"; shift 2 ;;
-        --build-dir) BUILD_DIR="$2"; shift 2 ;;
-        --jobs)      JOBS="$2"; shift 2 ;;
-        --version)   VERSION="$2"; shift 2 ;;
-        --revision)  REVISION="$2"; shift 2 ;;
-        -h|--help)   sed -n '2,17p' "$0"; exit 0 ;;
+        --cartridge)  CARTRIDGE="$2"; shift 2 ;;
+        --rom)        ROM="$2"; shift 2 ;;
+        --build-dir)  BUILD_DIR="$2"; shift 2 ;;
+        --jobs)       JOBS="$2"; shift 2 ;;
+        --version)    VERSION="$2"; shift 2 ;;
+        --revision)   REVISION="$2"; shift 2 ;;
+        -h|--help)    sed -n '2,17p' "$0"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+
+# --cartridge sets the ROM and the config together; an explicit --rom or
+# NESRECOMP_ROM overrides it, which is how a release is built from a patched
+# or renamed image.
+if [ "${CARTRIDGE}" = "jp" ] && [ -z "${NESRECOMP_ROM:-}" ] && [ -z "${NESRECOMP_GAME_CONFIG:-}" ]; then
+    mapfile -t _SPEC < <(cartridge_spec jp)
+    ROM="${ROOT}/${_SPEC[0]}"
+    GAME_CONFIG="${ROOT}/${_SPEC[1]}"
+fi
 
 cd "${ROOT}"
 
@@ -127,6 +139,14 @@ echo "    revision ${REVISION}"
 echo "    rom      ${ROM}"
 echo "    build    ${BUILD_DIR}"
 
+# The JP release uses its own box art (boxart-jp.tga, drawn with the Japanese
+# title and an in-game screenshot). The USA one uses docs/assets/boxart.tga.
+if [ "${CARTRIDGE}" = "jp" ]; then
+    BOXART="${ROOT}/docs/assets/boxart-jp.tga"
+else
+    BOXART="${ROOT}/docs/assets/boxart.tga"
+fi
+
 cmake -S "${ROOT}" -B "${BUILD_DIR}" \
     -DCMAKE_TOOLCHAIN_FILE="${SCRIPT_DIR}/mingw-toolchain.cmake" \
     -DCMAKE_BUILD_TYPE=Release \
@@ -139,7 +159,7 @@ cmake -S "${ROOT}" -B "${BUILD_DIR}" \
     -DNESRECOMP_BUILD_REVISION="${REVISION}" \
     -DNESRECOMP_EXE_NAME="${EXE_NAME}" \
     -DSDL2_DIR="${SDL2_DIR}" \
-    -DNESRECOMP_BOXART="${ROOT}/docs/assets/boxart.tga"
+    -DNESRECOMP_BOXART="${BOXART}"
 
 # The guard the toolchain file cannot make for itself: the engine's vendored
 # MSVC SDL2 is on CMAKE_PREFIX_PATH, and a build that silently linked it

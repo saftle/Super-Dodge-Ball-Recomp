@@ -376,6 +376,20 @@ ROM="roms/Super Dodge Ball (USA).nes"
 GAME="./build-cycle/nes_game"
 OUT="tmp/$NAME"
 
+# Cartridge selection. SDB_ROM=jp plays the Japanese original (Nekketsu Koukou
+# Dodgeball-bu), which is the same engine but a different build -- its own
+# recompiler config, its own build tree, and its own ROM. The cartridge's
+# identity comes from tools/release/cartridge.sh, the single source of truth.
+if [ "${SDB_ROM:-usa}" = "jp" ]; then
+    source tools/release/cartridge.sh
+    mapfile -t _SPEC < <(cartridge_spec jp)
+    ROM="${_SPEC[0]}"
+    GAME="./build-jp/nes_game"
+    BUILD_DIR="build-jp"
+else
+    BUILD_DIR="build-cycle"
+fi
+
 if [ ! -f "$ROM" ]; then
     echo "play_record: no ROM at $ROM" >&2
     exit 1
@@ -454,11 +468,11 @@ VSync = 0
 HdPackEnabled = 0
 EOF
 
-# A private copy of the catalog. build-cycle/mods/state.toml is SHARED MUTABLE
+# A private copy of the catalog. ${BUILD_DIR}/mods/state.toml is SHARED MUTABLE
 # state, and two concurrent runs can leave a feature enabled=false, which makes
 # the whole run silently go stock. One nes_game per mods dir.
 rm -rf "$OUT/mods"
-cp -r build-cycle/mods "$OUT/mods"
+cp -r "$BUILD_DIR/mods" "$OUT/mods"
 
 # [feature.values] binds to the [[feature]] declared IMMEDIATELY above it, so a
 # values table in the wrong place is silently dropped and the feature falls back
@@ -514,7 +528,7 @@ cp -r build-cycle/mods "$OUT/mods"
 # run, so the selection is the script's every time -- and the trace's
 # "flicker:" line is the check that it took ("flicker: N of M presented list
 # entries withheld" is printed only when the feature ran).
-cp "$OUT/mods/state.toml" build-cycle/mods/state.toml
+cp "$OUT/mods/state.toml" "$BUILD_DIR/mods/state.toml"
 
 # --widescreen is NOT the same thing as the widescreen feature. The flag is
 # handled in our own option parser and calls sdb_ws_set_aspect() directly, so it
@@ -596,7 +610,7 @@ fi
 # THE WINDOWED HOST IGNORES --mods-root. It is a HEADLESS-only option
 # (cyc_host.c:1169); the window always initialises the mod catalog from
 # `exe_path("mods")` -- the one BESIDE THE EXECUTABLE, i.e.
-# build-cycle/mods/ -- whatever the launcher last wrote there
+# ${BUILD_DIR}/mods/ -- whatever the launcher last wrote there
 # (cyc_sdl.c:202-205). So a windowed capture's aspect, camera and scanline
 # count come from the LAUNCHER'S state.toml, not from the catalog this script
 # writes beside the capture.
@@ -803,7 +817,7 @@ cat >> "$OUT/repro.input" <<EOF
 # --- replay (what this capture was) ---
 #   mods on: $MODS_ON
 #
-#   cd "$PWD" && SDB_TRACE=1 ./build-cycle/nes_game "roms/Super Dodge Ball (USA).nes" \\
+#   cd "$PWD" && SDB_TRACE=1 ./$BUILD_DIR/nes_game "$ROM" \\\
 #       --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros \\
 #       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \\
 #       --present-out $OUT/r_ --present-every 1
@@ -831,7 +845,7 @@ cat >> "$OUT/repro.input" <<EOF
 # --- replay FROM THE ANCHOR (the reproducible one) ---
 #   anchor frame $A_FRAME   probe frame $P_FRAME, $P_GAP frames later
 #
-#   cd "$PWD" && SDB_TRACE=1 ./build-cycle/nes_game "$ROM" \\
+#   cd "$PWD" && SDB_TRACE=1 ./$BUILD_DIR/nes_game "$ROM" \\
 #       --load-state $OUT/state.bin --frames $REC_FRAMES \
 #       --input $OUT/repro.input --ram-init zeros \\
 #       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \
@@ -871,7 +885,7 @@ cat >> "$OUT/repro.input" <<EOF
 #   anchor frame $A_FRAME (SDB_ANCHOR_PROBE was 0, so there is no probe state
 #   and nothing to check the replay against -- see tools/state/README.md)
 #
-#   cd "$PWD" && SDB_TRACE=1 ./build-cycle/nes_game "$ROM" \\
+#   cd "$PWD" && SDB_TRACE=1 ./$BUILD_DIR/nes_game "$ROM" \\
 #       --load-state $OUT/state.bin --frames $REC_FRAMES \
 #       --input $OUT/repro.input --ram-init zeros \\
 #       --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG
@@ -889,7 +903,7 @@ echo "=== recorded $REC_FRAMES frames, $REC_STEPS input steps (exit $RC) ==="
 grep -E "^(widescreen|margin sprites):" "$OUT/trace.log" || true
 echo
 echo "Replay it with:"
-echo "  SDB_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
+echo "  SDB_TRACE=1 ./$BUILD_DIR/nes_game \"$ROM\" \\"
 echo "      --frames $REC_FRAMES --input $OUT/repro.input --ram-init zeros \\"
 echo "      --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \\"
 echo "      --present-out $OUT/r_ --present-every 1 2> $OUT/replay.log"
@@ -900,7 +914,7 @@ if [ "$ANCHOR_OK" = "1" ]; then
     echo "  From frame $A_FRAME on, a replay that loads it starts from EXACTLY"
     echo "  this run's machine -- the game's RNG included. Reproduce it with:"
     echo
-    echo "  SDB_TRACE=1 ./build-cycle/nes_game \"$ROM\" \\"
+    echo "  SDB_TRACE=1 ./$BUILD_DIR/nes_game \"$ROM\" \\"
     echo "      --load-state $OUT/state.bin --frames $REC_FRAMES \\"
     echo "      --input $OUT/repro.input --ram-init zeros \\"
     echo "      --mods-root $OUT/mods $WS_FLAG$EXTRA_FLAG$DIO_FLAG$CHEAT_CONT \\"

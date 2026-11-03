@@ -1,0 +1,26 @@
+# Nekketsu Koukou Dodgeball-bu (Japan) — cheat file.
+#
+# The Japanese original has no gameplay cheats in any public database. The
+# USA file's thirteen entries are RAM addresses in a game whose zero page
+# layout is unverified against this cartridge, so they are not carried over:
+# a cheat sheet for a different machine is worse than none. What IS known is
+# below, and it is one entry.
+#
+# Provenance
+# ----------
+# GEUOLZZA — the hidden 4-player Bean Ball mode. Documented on The Cutting
+# Room Floor and in OpenEmu's FCEU-Core source as the Game Genie code that
+# enables it. The Japanese original shipped 4-player support (the Famicom
+# Joy Pair / 4-Player Adapter); the USA release removed it, and this code
+# restores it on either cartridge. It is a feature-reveal, not a gameplay
+# cheat: no health, lives or score modifiers are known for this ROM.
+#
+# It is ours, transcribed from a published specification, and ships disabled
+# like every other entry. See cheats/README.md for the format and the Game
+# Genie encoding the decoder implements.
+
+cheats = 1
+
+cheat0_desc = "4-player Bean Ball"
+cheat0_code = "GEUOLZZA"
+cheat0_enable = false

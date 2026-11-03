@@ -15,6 +15,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+source "${SCRIPT_DIR}/../cartridge.sh"
+
+CARTRIDGE="usa"
+ROM="${NESRECOMP_ROM:-${ROOT}/roms/Super Dodge Ball (USA).nes}"
 
 # Versioned releases, not "continuous": a continuous release is rebuilt
 # upstream and its checksum stops matching, which breaks the release build
@@ -35,6 +39,7 @@ DO_PACKAGE=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --cartridge)  CARTRIDGE="$2"; shift 2 ;;
         --build-dir)  BUILD_DIR="$2"; shift 2 ;;
         --out)        OUT="$2"; shift 2 ;;
         --version)    VERSION="$2"; shift 2 ;;
@@ -44,6 +49,18 @@ while [ $# -gt 0 ]; do
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+
+# --cartridge sets the ROM; an explicit --rom or NESRECOMP_ROM overrides it.
+if [ "${CARTRIDGE}" = "jp" ] && [ -z "${NESRECOMP_ROM:-}" ]; then
+    mapfile -t _SPEC < <(cartridge_spec jp)
+    ROM="${ROOT}/${_SPEC[0]}"
+fi
+
+# The slug is what the AppImage name carries: super-dodge-ball-recomp for the
+# USA release, nekketsu-koukou-dodgeball-bu for the Japanese one. Resolve it
+# after --cartridge is parsed so --cartridge jp actually takes effect.
+SLUG="super-dodge-ball-recomp"
+if [ "${CARTRIDGE}" = "jp" ]; then SLUG="nekketsu-koukou-dodgeball-bu"; fi
 
 cd "${ROOT}"
 [ -d "${BUILD_DIR}" ] || BUILD_DIR="${ROOT}/$(basename "${BUILD_DIR}")"
@@ -133,12 +150,18 @@ done
 # linuxdeploy leaves AppRun as a SYMLINK to the executable, so writing to it
 # would write through the link and replace the game with this script.
 rm -f "${APPDIR}/AppRun"
-sed -e "s/@VERSION@/${VERSION}/g" -e "s/@EXE@/${EXE_NAME}/g" -e "s|@PAYLOAD@|usr/bin|g" \
+sed -e "s/@VERSION@/${VERSION}/g" -e "s/@EXE@/${EXE_NAME}/g" -e "s|@PAYLOAD@|usr/bin|g" -e "s|@SLUG@|${SLUG}|g" \
     "${SCRIPT_DIR}/AppRun.in" > "${APPDIR}/AppRun"
 chmod 0755 "${APPDIR}/AppRun"
 
+# --cartridge sets the ROM; an explicit --rom or NESRECOMP_ROM overrides it.
+if [ "${CARTRIDGE}" = "jp" ] && [ -z "${NESRECOMP_ROM:-}" ]; then
+    mapfile -t _SPEC < <(cartridge_spec jp)
+    ROM="${ROOT}/${_SPEC[0]}"
+fi
+
 echo "=== Layout and payload test ==="
-bash "${SCRIPT_DIR}/test_appimage_layout.sh" "${APPDIR}" --rom "${ROOT}/roms/Super Dodge Ball (USA).nes"
+bash "${SCRIPT_DIR}/test_appimage_layout.sh" "${APPDIR}" --rom "${ROM}" --cartridge "${CARTRIDGE}"
 
 if [ "${DO_PACKAGE}" = "0" ]; then
     echo "AppDir ready: ${APPDIR}"
@@ -147,7 +170,7 @@ fi
 
 echo "=== Packaging the AppImage ==="
 mkdir -p "${OUT}"
-APP="${OUT}/super-dodge-ball-recomp-${VERSION}-linux-x86_64.AppImage"
+APP="${OUT}/${SLUG}-${VERSION}-linux-x86_64.AppImage"
 rm -f "${APP}"
 ARCH=x86_64 "${APPIMAGETOOL[@]}" "${APPDIR}" "${APP}"
 chmod 0755 "${APP}"
