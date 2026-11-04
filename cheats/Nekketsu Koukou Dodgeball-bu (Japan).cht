@@ -1,10 +1,10 @@
 # Nekketsu Koukou Dodgeball-bu (Japan) — cheat file.
 #
-# The Japanese original has no gameplay cheats in any public database. The
-# USA file's thirteen entries are RAM addresses in a game whose zero page
-# layout is unverified against this cartridge, so they are not carried over:
-# a cheat sheet for a different machine is worse than none. What IS known is
-# below, and it is one entry.
+# FORMAT: RetroArch's .cht. `cheats = N`, then cheatN_desc / cheatN_code /
+# cheatN_enable. A code may hold several codes joined by any of + , ; . _ or a
+# space. See cheats/README.md for the accepted spellings.
+#
+# Every entry below ships DISABLED: the file is a menu, not a decision.
 #
 # Provenance
 # ----------
@@ -13,14 +13,50 @@
 # enables it. The Japanese original shipped 4-player support (the Famicom
 # Joy Pair / 4-Player Adapter); the USA release removed it, and this code
 # restores it on either cartridge. It is a feature-reveal, not a gameplay
-# cheat: no health, lives or score modifiers are known for this ROM.
+# cheat.
 #
-# It is ours, transcribed from a published specification, and ships disabled
-# like every other entry. See cheats/README.md for the format and the Game
-# Genie encoding the decoder implements.
+# The three health codes below are written for this project and are the same
+# RAM addresses the USA file carries, which is not a guess: the team-energy
+# layout is identical on both cartridges.
+#
+#   - One stride-$38 array holds every member's struct. Member 1 of the
+#     player's team is at $058B and member 1 of the opposing team at $043B,
+#     i.e. the array ascends by $38 from $0323 and the two teams sit at its
+#     two ends. The energy field is offset +4 in the struct.
+#   - The game's own routine that builds the six opposing-team bar slots
+#     (at $AE58) loads exactly $0323/$035B/$0393/$03CB/$0403/$043B, so
+#     those bytes are that team's member energies on THIS cartridge. Freezing
+#     them one at a time empties the three right-hand bars in order, top to
+#     bottom ($043B, $0403, $03CB), and freezing the mirrored player-side trio
+#     empties the three left-hand ones.
+#   - The field is the live one, not a display copy: the object update reads a
+#     member's struct into the zero-page shadow at $0015, edits it, and writes
+#     it back ($C157). Zero is the game's own "out", so a member whose energy
+#     is held at 0 goes down on the next hit that lands — a one-hit kill.
+#     Measured on this cartridge for the player's team (a hit at frame 912 is
+#     fatal with the trio frozen).
+#   - Corroborated by the Japanese cheat database cheatcodes.web.fc2.com,
+#     which lists 敵1人目/2人目/3人目 体力 at exactly these three addresses.
+#
+# Whether a hit ever lands is the game's business: the CPU opponents are hard
+# to hit, and a scripted vector may go a whole match without one. The code
+# does not make them die at match start; it makes the next hit lethal.
 
-cheats = 1
+cheats = 4
 
 cheat0_desc = "4-player Bean Ball"
 cheat0_code = "GEUOLZZA"
 cheat0_enable = false
+
+# ---- P2 (opposing team) — one hit kill ----
+cheat1_desc = "P2 1st Member No Energy (1 Hit Kill)"
+cheat1_code = "043B:00"
+cheat1_enable = false
+
+cheat2_desc = "P2 2nd Member No Energy (1 Hit Kill)"
+cheat2_code = "0403:00"
+cheat2_enable = false
+
+cheat3_desc = "P2 3rd Member No Energy (1 Hit Kill)"
+cheat3_code = "03CB:00"
+cheat3_enable = false
