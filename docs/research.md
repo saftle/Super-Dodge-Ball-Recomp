@@ -6585,9 +6585,25 @@ rows. Translating the three a match happened to show is therefore not a
 translation but a sample, and a played 33,500-frame capture is what shows the
 cost: England, Iceland, USSR and America each had names that never reached the
 HUD once, and the mirror match had none at all. The table is **6 names x 3 rows x
-10 team columns = 180 entries** — the player's own team plus the nine columns the
-right-hand side can be (the eight opponents and NEKKETSU again for the mirror) —
-against the 30 the seven matches happened to produce.
+9 teams x 2 columns = 324 entries** — nine identities, the eight opponents and
+NEKKETSU again for the mirror, in either HUD column — against the 30 the seven
+matches happened to produce.
+
+**The left column is not only the player's team.** In 1P it always is —
+NEKKETSU — which is what the first table assumed. In a VS match each player
+picks, and they may pick the same team; when they do, both columns carry the
+same runs but only NEKKETSU had left-hand entries, so the left team name, the
+six roster names and the three HUD names rendered as kana-as-Latin while the
+right read English. The VS *team-select* screen had the same gap one screen
+earlier: the left team name on row 9 and the left roster at column 2 were
+covered for NEKKETSU only, so any other team chosen by player 1 showed kana.
+Both columns now iterate the same nine identities, because the HUD run is the
+roster's run and a roster cell names the team whichever column displays it.
+`mk_sidecar.py --left` adds the VS left column and the missing left HUD lines by
+copying the gate from the sidecar's own right-hand line — the same run at a
+second cell, which is why it needs no capture and changes no existing CRC — and
+`find_untranslated.py` reports 0 uncovered runs in rows 0-29 on the VS
+team-select screens.
 
 **The HUD's run is the roster's run, cell for cell.** Measured on the JP capture:
 `$010B` holds `e4 d6 df ef` for MITSUHIRO and roster row 19 column 2 holds those
@@ -6638,11 +6654,11 @@ logo at frames 80-81, both graphics. Rows 10-29 add only row 25 at the same
 frames. So no Japanese text survives the capture, which is a stronger statement
 than the sidecar's own entries can make.
 
-### 42.4 Coverage is not complete: the Bean Ball and two-player menus, and the difficulty values
+### 42.4 The Bean Ball and two-player menus, and the difficulty values
 
 The 33,500-frame played vector reaches the story-mode flow, and over that vector
 no Japanese text survives (§42.3). Five recorded short vectors from play sessions
-this month reach the screens it never shows, and they do:
+reach the screens it never shows, and they do:
 
 - `tas/vectors/sdb_jpdiff.input` — the stage menu transition that shows the
   difficulty line (DIFF: EASY layout at frame 264, and the DIFFICULTY wording at
@@ -6664,45 +6680,60 @@ keyboard.
 
 Measured on the JP build's `--frame-log` of each (the runs use
 `--cheat '043B:00;0403:00;03CB:00'`, the same flags the captures were recorded
-with — a baseline without them is a different machine from frame 858):
+with — a baseline without them is a different machine from frame 858). The
+entries are now written; the numbers and the shapes below are the measurement,
+not a plan.
 
-- **The stage card's difficulty value does not render in English.** The
-  10-cell entry `NT 0 26 10 = 10:af7ce8f0 | DIFFICULTY: NORMAL` is dead: the
-  5-cell `NT 0 26 10 = 5:91b2f643 | DIFF:` entry runs first in file order and
-  rewrites cols 10–14, so the 10-cell gate can never match again. The values
-  are the same runs the frame-70 layout uses, so their CRCs are already known:
-  EASY `4:5b43c52c`, NORMAL `3:84c13c38`, HARD `6:3768e269`. Per-variant
-  entries at col 17 are all that is missing (EASY already exists at col 17).
-  The label is to become `DIFFICULTY` (user request; the stage menu transition at
-  frame 501 of `tas/vectors/sdb_jpdiff.input`),
-  right-aligned to end at col 14 with the value still starting at col 17.
-- **The Bean Ball screens are entirely untranslated**: the header at row 3
-  (`15:1e094aac`), NEKKETSU KOUKOU at row 7 (`8:98ceafce`), the select header
-  at row 4 (five runs, `4:e4629375` / `4:57b6ca3c` / `1:18b82d07` /
-  `3:ffeeccd3` / `4:4f26d78c`), and the six names at rows 11 / 17 /
-  23 on both sides (all six are the roster's own runs, so their CRCs are the
-  roster CRCs — KUNIO `fe9be1b7`, HIROSHI `26a196e8`, KOSHI `81d7644c`,
-  ICHIROU `25c6212d`, SHINICHI `da4997a8`, MITSUHIRO `c74866c8`).
-- **The two-player menus are entirely untranslated**: the row 3 header (two
-  runs, `5:f9192e33` + `4:7311475e`), the stage names at rows 9–23 on both
-  sides — `9:ea6d6b0a` and `8:98ceafce` at row 7 head each column, then
-  `ff2a9c9b`, `b2afb896`, `ae1ae1d0`, `ad6b8d3d`, `ca616706`, `e3c01f29`,
-  `404f86c6`, `44c2fa74`, the same CRCs the story-mode stage entries already
-  carry — and the right-hand column at rows 14–19 col 18 in the mirror
-  match (the player's own team: the 2P screen shows NEKKETSU on both sides, so
-  those cells hold the *roster's* runs and the mirror-match entries at col 18
-  do not cover them).
-- **The stage cards and select screens in the story flow are covered; only
-  these three menu families are not.** `tools/text/find_untranslated.py` is the
-  coverage instrument: it runs the sidecar's gate over a Japanese
-  `--frame-log` and lists every uncovered group of cells that still holds a
-  kana-range tile, per frame. Over the five vectors the only remaining
-  uncovered runs are these three families plus the title-screen logo art
-  (frames 6–102, rows 9 and 25), which is graphics, not text.
+- **The stage-card difficulty line.** The old 10-cell
+  `NT 0 26 10 = 10:af7ce8f0 | DIFFICULTY: NORMAL` was dead: the 5-cell
+  `NT 0 26 10 = 5:91b2f643 | DIFF:` entry ran first and rewrote cols 10–14, so
+  the 10-cell gate could never match again. The label is now `DIFFICULTY`
+  (owner's request), **right-aligned to end at col 14**, with the value still
+  starting at col 17. The unit only grows a run to the right, so the entry
+  starts at **col 5**: the five blank cells before the Japanese label are part
+  of the gated run (`10:b41a6928`). That is stricter, not looser — the padding
+  must still be blank — and it is the only way to grow leftwards with the
+  one-run primitive. The three values are the same runs the frame-70 layout
+  uses, so their CRCs are the ones already known: EASY `4:5b43c52c`, NORMAL
+  `3:84c13c38`, HARD `6:3768e269`, each added at col 17. Measured:
+  `DIFFICULTY  NORMAL`, `DIFFICULTY  HARD`, `DIFFICULTY  EASY`.
+- **The Bean Ball menus** (`sdb_jp_beanball`): the header at row 3 is measured
+  as **one 21-cell run** from the decorative icon through the trailing
+  player-count glyphs (`21:904723e4`). The shorter 15-cell kana group left an
+  orphan `PLAY)` on the row; the whole line is written as `CLUB ACTIVITY` and
+  the tail clears (the tail is the game's `(1-4P PLAY)`, which the four options
+  directly below already say). NEKKETSU KOUKOU at row 7 is the story cards' own run
+  (`8:98ceafce`) and stays `NEKKETSU HIGH`. The character-select header at row
+  4 is どの選手を操作しますか, measured as **one 20-cell line** (the spaces are
+  zero cells) and written as `WHICH PLAYER TO USE?` — five separate entries
+  around the particles would either abut or leave ragged gaps. The six names
+  at rows 11/17/23 on both sides use the roster's runs and the roster's English
+  (KUNIO `fe9be1b7`, HIROSHI `26a196e8`, KOSHI `81d7644c`, ICHIROU `25c6212d`,
+  SHINICHI `da4997a8`, MITSUHIRO `c74866c8`).
+- **The two-player menus** (`sdb_jp_vs2p`): the row-3 header is one **11-cell
+  run** including the word space, written as `VS MATCH` (`11:425960ab`); two
+  separate runs would read `VERSUSMATCH`. The stage/team list at rows 9–23 is
+  written on both sides with the story-mode CRCs (`ff2a9c9b`, `b2afb896`,
+  `ae1ae1d0`, `ad6b8d3d`, `ca616706`, `e3c01f29`, `404f86c6`, `44c2fa74`),
+  headed by `NEKKETSU` at row 7 on both sides. The right-hand head can carry
+  the game's `3f` selection cursor in the cell before it, so the right-hand
+  entries start at **col 19** and leave the cursor alone; the mirror match's
+  team head at row 9 starts at col 20 for the same reason. The mirror match's
+  right-hand roster at rows 14–19 col 18 holds the player's own runs (KUNIO …
+  MITSUHIRO), not the opponent col-18 entries, and is written with the roster's
+  English.
+- **Coverage is complete over all five vectors.** `tools/text/find_untranslated.py`
+  runs the sidecar's gate over a Japanese `--frame-log` and lists every
+  uncovered group of cells that still holds a kana-range tile: **0 uncovered
+  runs** over `sdb_jpdiff` (271 frames), `sdb_jpstage_normal` and
+  `sdb_jpstage_hard` (41 each), `sdb_jp_beanball` (341) and `sdb_jp_vs2p`
+  (191). The only kana-range survivors anywhere are the title-screen logo art
+  (frames 6–102, rows 9 and 25) and the boot CIRAM pattern, which are graphics,
+  not text.
+- **Gates.** `tools/text/check_translation.py` on the JA and EN log of each
+  screen passes: the English run is the Japanese run with the sidecar applied,
+  byte for byte, with cycles/palette/OAM identical and no deferred RAM poke.
+  Japanese mode is untouched: a fresh JA run is byte-identical to the run
+  before the sidecar change.
 
-The plan item is `docs/plan.md` 27. None of these entries is written yet —
-writing them needs the same treatment as the others: the run length and CRC-32
-taken from the JP frame-log (never from a capture of English output), the
-English written from the run's first cell, and the full gate
-(`tools/text/check_translation.py`) plus `find_untranslated.py` on the same
-five vectors.
+The plan item is `docs/plan.md` 27 and is now complete.

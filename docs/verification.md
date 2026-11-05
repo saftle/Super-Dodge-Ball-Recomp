@@ -246,17 +246,20 @@ different machine from frame 858 on, and the tool then reports tens of millions 
    two different populations and only a played capture shows them: every team's roster
    reads English, and every HUD name is the **roster's name or a prefix of it** — the
    roster's `MICHAEL` against the HUD's `MIKE` is the bug that rule exists to prevent,
-   and `KOUSHI` is `KOSHI` on both screens for the same reason.
+   and `KOUSHI` is `KOSHI` on both screens for the same reason. The VS team-select
+   screen shows the chosen team's name on row 9 and its roster at column 2 in **both**
+   columns (the players may pick the same team), so check the left side too: the left
+   HUD is the same test at column 3.
 6. **Coverage is a separate instrument.** `tools/text/find_untranslated.py JA.bin`
    runs the same gate over a Japanese `--frame-log` and prints every uncovered group
    of cells still holding a kana-range tile, with the frame it was seen on. Story-mode
    rows 2-9 report none; the survivors anywhere else are graphics (boot CIRAM, title
-   logo). The Bean Ball menus, the 2-player menus and the stage-card difficulty values
-   are uncovered on purpose for now — they are the remaining work, with the five
-   recorded vectors that reach them (`tas/vectors/sdb_jp*.input`, plan.md item 27).
-   Run it before adding entries, not after: an untranslated run does not look Japanese
-   on screen, it looks like garbled Latin, so it is invisible to the eye and to every
-   other gate.
+   logo). The Bean Ball menus, the 2-player menus and the stage-card difficulty line
+   are covered by the five recorded vectors that reach them
+   (`tas/vectors/sdb_jp*.input`, plan.md item 27): all five report **0 uncovered
+   runs**. Run it before adding entries, not after: an untranslated run does not look
+   Japanese on screen, it looks like garbled Latin, so it is invisible to the eye and
+   to every other gate.
 
 ## Verifying the camera anchor (`camera = locked`, research §28)
 

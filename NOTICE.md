@@ -78,8 +78,10 @@ in the font are hand-drawn for this project and ship here as bit patterns; the
 kana map and the sidecar's entries are derived from the cartridge at build time
 and carried as lengths and CRC-32s, never as the cartridge's text; the English
 strings are written for this project. No cartridge text, tile bytes or CHR
-bytes are committed in any form. It is in progress; the untranslated screens are
-listed in `docs/plan.md` item 27.
+bytes are committed in any form. The text translation is complete; the only
+parts left as the cartridge draws them are the title logo and the game's
+baked-in graphics, which are images rather than strings (see `docs/plan.md`
+item 27).
 
 **Engine changes this project contributed.** Five upstream pull requests in
 `mstan/nesrecomp` came from this project. All of them live in

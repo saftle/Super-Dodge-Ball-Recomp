@@ -66,7 +66,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Mods** | 6, all **off by default** — flicker removal, widescreen (with margin sprites), PPU overclocking, diorama, CRT/composite, upscaler |
 | **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
 | **Engine patches** | 5 — two opt-in diorama profile flags, the opt-in band-limited audio synthesizer, the game-UI overlay hook, and the launcher's Language row. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
-| **Language** | the Japanese build ships a **fan-made English translation** — in progress, and the only English the Japanese cartridge has ever had ([Language](#language-japanese-build-only)). Opt-in, default Japanese |
+| **Language** | the Japanese build ships a **fan-made English translation** — now complete for every text screen, in both the story mode and the two-player menus; only the title logo and the game's baked-in graphics stay Japanese. It is the only English the Japanese cartridge has ever had ([Language](#language-japanese-build-only)). Opt-in, default Japanese |
 | **Open bugs** | none known — one gate caveat below |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley — framework questions belong upstream, game-specific issues belong [here](https://github.com/saftle/Super-Dodge-Ball-Recomp/issues). **This port is in active development; expect rough edges.**
@@ -211,11 +211,14 @@ Six mods, all in the launcher's **Mods** screen, all **off by default**. With al
 six off the build is byte-identical to the unmodded game. Cheats are a separate
 thing and are reached differently — see [Cheats](#cheats) below.
 
-**And this project ships a fan-made translation of the Japanese cartridge, in
-progress.** Nekketsu Koukou Dodgeball-bu — the original Japanese game — has no
-English release, so the English shipped here is written for this project; it is
-in progress, it is a translation mod rather than a different game, and it is not
-complete (see [Language](#language-japanese-build-only) and
+**And this project ships a fan-made translation of the Japanese cartridge.**
+Nekketsu Koukou Dodgeball-bu — the original Japanese game — has no English
+release, so the English shipped here is written for this project; it is a
+translation mod rather than a different game, and its text translation is
+complete — every story-mode and two-player screen, including both columns of the
+VS team-select screen and both match-HUD columns; only the title logo and the
+game's baked-in graphic tiles remain Japanese (see
+[Language](#language-japanese-build-only) and
 [`docs/plan.md` 27](docs/plan.md)). Support for both cartridges is what the rest
 of this document describes; the translation is an addition on top of it.
 
@@ -593,11 +596,14 @@ real bug before it was one.
 Nekketsu Koukou Dodgeball-bu ships its text in a kana font with no Latin glyphs, so
 this project wrote one. **The Japanese cartridge has no English release, and the
 English shipped here is a fan translation** — a translation mod, produced for this
-project and nowhere else, and still in progress. It does not exist anywhere else:
-this is not a redistribution of a localization and not a port; it is the English
-text this project wrote, applied at runtime to the original Japanese game, partial
-and growing. Support for both cartridges comes first; the translation is on top of
-that.
+project and nowhere else. It does not exist anywhere else: this is not a
+redistribution of a localization and not a port; it is the English text this
+project wrote, applied at runtime to the original Japanese game. The text
+translation is complete: every story-mode and two-player screen, including both
+columns of the VS team-select screen and both match-HUD columns. What is not
+translated is not text — the title logo and the game's baked-in graphic tiles
+stay as the cartridge draws them. Support for both cartridges comes first; the
+translation is on top of that.
 
 The mechanism: the kana glyphs are redrawn as Latin at
 runtime, and each screen's text is substituted in the frame it is drawn — the nametable
@@ -610,17 +616,19 @@ in `config.ini`) and `--language english` both select English; `--language japan
 the cartridge's own text, which is also what a fresh build runs, byte-identical to stock.
 The USA build ignores the option entirely — it is already in English.
 
-**What is covered**: the title/menu/team-select flow, change-positions, difficulty EASY,
-the seven stage cards' opponent names, the rosters, the match HUD (every name of every
-team in every row — the roster names are the HUD names, cut to the field's five cells,
-so the two screens can never disagree), and the story-mode play captures.
+**What is covered**: every text screen — the title/menu/team-select flow, change-positions,
+the stage-card difficulty line (`DIFFICULTY  EASY` / `NORMAL` / `HARD`), the seven stage
+cards' opponent names, the rosters, the match HUD (every name of every team in every row,
+in both columns — the roster names are the HUD names, cut to the field's five cells, so
+the two screens can never disagree), the Bean Ball menus, the two-player (VS) menus
+(including both columns of the team-select screen), and the story-mode play captures.
+That completes the translation: the only kana-range tiles left anywhere are graphics, not
+text — the title logo, the boot screen, and the game's baked-in graphic art.
 
-**What is not** (in progress — [`docs/plan.md` 27](docs/plan.md)): the Bean Ball menus,
-the two-player mode menus, and the stage-card difficulty values (`DIFF: NORMAL` /
-`むずかしい` / `ふつう` do not come out as English yet). The English is verified by a gate,
-not by eye: `tools/text/check_translation.py` rebuilds the English CIRAM from the Japanese
-run and requires the English log to match it byte for byte — see
-[Verification](#verification).
+The English is verified by a gate, not by eye: `tools/text/check_translation.py` rebuilds
+the English CIRAM from the Japanese run and requires the English log to match it byte for
+byte, and `tools/text/find_untranslated.py` reports **0 uncovered runs** over the five
+`tas/vectors/sdb_jp*.input` captures — see [Verification](#verification).
 
 ## Controls
 
@@ -659,8 +667,8 @@ through team select, and blargg's CPU suite passes 25/25 on this engine.
 
 **Not tested:** a full playthrough to completion, with a human, including winning
 rounds and the level-switch screens. That is the main reason the flicker mod stays
-opt-in. The Japanese build's English mode is likewise partial — it is a fan
-translation, in progress ([Language](#language-japanese-build-only),
+opt-in. The Japanese build's English text is complete, with only the title logo and
+baked-in graphics still Japanese ([Language](#language-japanese-build-only),
 [`docs/plan.md` 27](docs/plan.md)).
 
 ### A gate caveat
@@ -963,7 +971,10 @@ It fails on a write the sidecar does not declare, a declared write that did not 
 and a stale line, and the CPU RAM comparison fails on any byte outside an `@<ram>`
 buffer. Over the 33,500-frame played vector: **0 cells off**. `tools/text/find_untranslated.py`
 is the coverage instrument — it lists every uncovered group of cells still holding a
-kana-range tile, per frame.
+kana-range tile, per frame; the five short menu captures
+(`tas/vectors/sdb_jp*.input`) all report **0 uncovered runs** as well, and the VS
+team-select screen's left column is covered by the same gate as its right, so both
+players' teams read English whichever side they picked.
 
 ### Frame comparison
 

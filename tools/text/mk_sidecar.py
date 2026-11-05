@@ -32,12 +32,41 @@ written at its own cells but gated on the run found at `src=(frame, row, col)`,
 and the run's length is measured there. The match HUD needs it because the name
 it shows is the roster's own run, cell for cell -- the game copies it out of the
 same table -- so the roster is where the Japanese can be read and the HUD is
-only where it is written.
+only where it is written. The VS team-select screens need it too: both players
+may pick the same team, so the left column carries the same runs as the right,
+and one measurement per run gates both columns.
 
-    python3 tools/text/mk_sidecar.py /tmp/jp_fl.bin
+    python3 tools/text/mk_sidecar.py /tmp/jp_fl.bin [/tmp/other_fl.bin ...]
+    python3 tools/text/mk_sidecar.py --base text/sdb_text_jp_en.txt LOG [LOG ...]
+
+Each log is searched for the frames TRANSLATIONS names; the screens live on
+different input vectors, so a menu set that is not reachable in one run can be
+measured from one log per vector. If two logs carry the same frame number the
+later one wins.
+
+--base keeps every NT line already in that sidecar and only adds or replaces
+the entries whose source frames are present in the logs. Use it when the full
+played capture that produced the existing CRCs is not at hand -- regenerating
+from a different run would rewrite every one of them. The HUD table is left
+alone in this mode. **Pass deliberately narrow logs** (`--frame-log-frames F:F`
+around the screen being added): a log that also contains an old entry's frame
+would re-measure that entry from the wrong picture and replace its CRC.
+
+    python3 tools/text/mk_sidecar.py --left text/sdb_text_jp_en.txt
+
+--left adds the VS team-select screens' left column to an existing sidecar and
+touches nothing else. Both players pick on the same screen and may pick the
+same team, so a left-column cell holds the same run as the right-hand cell the
+sidecar already gates. The gate (length + CRC) is therefore copied from that
+right-hand line -- the same measurement at a cell that holds the same bytes --
+so no frame log is needed and no existing line changes. The left HUD lines get
+the left column's buffer address (`@010b`/`@012b`/`@014b`). The mode is
+add-only and idempotent: lines already present are skipped, which is why the
+frame-100 NEKKETSU column is not duplicated.
 """
 import binascii
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "widescreen"))
@@ -71,15 +100,26 @@ TRANSLATIONS = [
     (78, 0, 4, 7, 19, "EXHIBITION (1P PLAY)"),
     (78, 0, 8, 12, 8, "NEKKETSU HIGH"),
     (78, 0, 14, 9, 14, "NIPPON HANAZONO HIGH"),
-    (78, 0, 26, 10, 10, "DIFFICULTY: NORMAL"),
 
-    # --- frame 264: difficulty select, alternate layout (Layout C) -------
-    # Same screen as frame 70 but the options land at different columns:
-    # the label "DIFF:" at col 10 (5 cells) and the value "EASY" at col 17
-    # (4 cells). The CRC of the Japanese run is the gate; column is part of
-    # the key so the same Japanese at a different column needs its own entry.
-    (264, 0, 26, 10, 5, "DIFF:"),
-    (264, 0, 26, 17, 4, "EASY"),
+    # --- the stage-card difficulty line, all three variants --------------
+    # The label is "DIFFICULTY", right-aligned to end at col 14 with the value
+    # still starting at col 17 (owner's request). The unit writes from a run's
+    # first cell and only to the right, so the label entry starts at col 5:
+    # the five blank cells before the Japanese label are part of the gated
+    # run. That is stricter, not looser -- the padding must still be blank --
+    # and it is the only way to grow the line leftwards with the existing
+    # one-run primitive.
+    #
+    # The old 10-cell "DIFFICULTY: NORMAL" at col 10 is dead: the 5-cell label
+    # entry ran first and rewrote cols 10-14, so its gate could never match
+    # again. It is replaced by the entries below. The values are the same
+    # kana runs the frame-70 layout uses, which is why EASY/NORMAL/HARD share
+    # their CRCs with the mode-select options -- column is part of the key, so
+    # the col-17 copies need their own lines.
+    (501, 0, 26, 5, 10, "DIFFICULTY"),   # sdb_jpdiff: EASY stage card
+    (501, 0, 26, 17, 4, "EASY"),
+    (249, 0, 26, 17, 3, "NORMAL"),       # sdb_jpstage_normal
+    (252, 0, 26, 17, 6, "HARD"),         # sdb_jpstage_hard
 
     # --- frame 100: team select ------------------------------------------
     (100, 0, 3, 7, 19, "CHANGE POSITIONS?"),
@@ -181,8 +221,111 @@ TRANSLATIONS = [
     (11605, 0, 18, 18, 3, "BILL"),
     (11605, 0, 19, 18, 5, "STEVE"),
 
+    # --- Bean Ball menus (sdb_jp_beanball) --------------------------------
+    # The header is くらぶ かつどう (1-4P PLAY): the run is the decorative icon,
+    # the kana, and the player-count tail, measured as one 21-cell line so the
+    # tail cannot be left as an orphan "PLAY)". It is written as "CLUB
+    # ACTIVITY"; the player count is already on the four options directly
+    # below, and the row is left-aligned from the run's start like every other
+    # substitution.
+    (401, 0, 3, 6, 21, "CLUB ACTIVITY"),
+
+    # Character select: どの選手を操作しますか, one measured 20-cell line
+    # (spaces are zero cells, so the run includes them). "WHICH PLAYER TO
+    # USE?" is exactly the 20 cells from col 6 to col 25.
+    (701, 0, 4, 6, 20, "WHICH PLAYER TO USE?"),
+    (701, 0, 7, 12, 8, "NEKKETSU HIGH"),
+    # Six names on both sides, the roster's own runs and the roster's English
+    # so the two screens cannot disagree.
+    (701, 0, 11, 7, 3, "KUNIO"),
+    (701, 0, 11, 20, 3, "HIROSHI"),
+    (701, 0, 17, 7, 4, "KOSHI"),
+    (701, 0, 17, 20, 4, "ICHIROU"),
+    (701, 0, 23, 7, 4, "SHINICHI"),
+    (701, 0, 23, 20, 4, "MITSUHIRO"),
+
+    # --- two-player (VS) menus (sdb_jp_vs2p) -----------------------------
+    # The row-3 header is たいこう しあい = "VS MATCH". Measured as one run
+    # including the word space (col 6-16): writing the two kana runs separately
+    # would either abut ("VERSUSMATCH") or leave a ragged gap, because the unit
+    # only grows a run to the right. The bracket and player count after it are
+    # the game's own glyphs, outside the kana range, and stay as drawn.
+    (201, 0, 3, 6, 11, "VS MATCH"),
+
+    # The stage/team list: column heads at row 7, then the eight stage names
+    # on both sides. The left head starts at col 6, the right at col 19; the
+    # 3f cell before a head is the game's selection cursor, so the right-hand
+    # entries start one cell later and leave it alone.
+    (201, 0, 7, 6, 8, "NEKKETSU"),
+    (201, 0, 7, 19, 8, "NEKKETSU"),
+    (201, 0, 9, 6, 8, "HANAZONO"),
+    (201, 0, 9, 19, 8, "HANAZONO"),
+    (201, 0, 11, 6, 5, "ENGLAND"),
+    (201, 0, 11, 19, 5, "ENGLAND"),
+    (201, 0, 13, 6, 4, "INDIA"),
+    (201, 0, 13, 19, 4, "INDIA"),
+    (201, 0, 15, 6, 7, "ICELAND"),
+    (201, 0, 15, 19, 7, "ICELAND"),
+    (201, 0, 17, 6, 6, "CHINA"),
+    (201, 0, 17, 19, 6, "CHINA"),
+    (201, 0, 19, 6, 3, "USSR"),
+    (201, 0, 19, 19, 3, "USSR"),
+    (201, 0, 21, 6, 4, "AFRICA"),
+    (201, 0, 21, 19, 4, "AFRICA"),
+    (201, 0, 23, 6, 4, "AMERICA"),
+    (201, 0, 23, 19, 4, "AMERICA"),
+
+    # Mirror match: NEKKETSU on the right too, and the player's own roster in
+    # the right-hand column. The story-mode col-18 names do not cover these;
+    # the runs are the roster's, so the English is the roster's as well.
+    (351, 0, 9, 20, 8, "NEKKETSU"),
+    (351, 0, 14, 18, 3, "KUNIO"),
+    (351, 0, 15, 18, 3, "HIROSHI"),
+    (351, 0, 16, 18, 4, "KOSHI"),
+    (351, 0, 17, 18, 4, "ICHIROU"),
+    (351, 0, 18, 18, 4, "SHINICHI"),
+    (351, 0, 19, 18, 4, "MITSUHIRO"),
+
     # The match HUD is not a list of lines: see HUD_NAMES below.
 ]
+
+
+def left_column_entries(translations=TRANSLATIONS):
+    """The VS team-select screens' left column, from the right-hand runs.
+
+    Both players pick on the same screen and may pick the same team, so the
+    left column carries exactly the runs the right column does: the player's
+    team name in row 9 and its six names in rows 14-19 at column 2. The English
+    is the right-hand entry's English and the gate is the right-hand cell
+    (`src`); measuring a run once is enough because it is the same run.
+
+    The game centres each team name in its half of row 9, so the left start
+    column follows the run's length: 8 - ceil(span/2), measured on every team
+    (HANAZONO 4, ENGLAND 5, INDIA 6, ICELAND 4, CHINA 5, USSR 6, AFRICA 6,
+    AMERICA 6). Roster names always start at column 2.
+
+    A run whose English already sits at the left cell is skipped: the mirror
+    match's right-hand NEKKETSU block is, kana for kana, the frame-100 left
+    column, which TRANSLATIONS already covers.
+    """
+    seen = {(t[1], t[2], t[3], t[5]) for t in translations}
+    out = []
+    for t in translations:
+        frame, nt, row, col, span, en = t[:6]
+        if row == 9 and col >= 20:
+            lcol = 8 - (span + 1) // 2
+            key = (nt, row, lcol, en)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((frame, nt, row, lcol, span, en, None, (frame, row, col)))
+        elif 14 <= row <= 19 and col == 18:
+            key = (nt, row, 2, en)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((frame, nt, row, 2, 0, en, None, (frame, row, col)))
+    return out
 
 
 # --- the match HUD ------------------------------------------------------
@@ -208,11 +351,13 @@ TRANSLATIONS = [
 # marks the player holding the ball, the "C" the captain from the second round
 # on), so they are not part of a run.
 #
-# THE LEFT COLUMN is the player's team and in 1P play is only ever NEKKETSU.
-# THE RIGHT COLUMN is the opponent; the mirror match puts NEKKETSU there too,
-# which is why that team is listed twice.
-HUD_LEFT = (100, 2)
-HUD_RIGHT = [
+# THE LEFT COLUMN is the player's team and the RIGHT is the opponent, but in a
+# two-player match either side can be any team, and the two may be the same.
+# The HUD copies the name out of the roster's own table, so a team is named by
+# the (frame, column) of its roster run and that pair is the same whichever
+# column the HUD shows it in. Both columns therefore iterate the same list.
+HUD_TEAMS = [
+    (100, 2),     # NEKKETSU
     (100, 18),    # HANAZONO
     (1847, 18),   # ENGLAND
     (3524, 18),   # INDIA
@@ -221,7 +366,6 @@ HUD_RIGHT = [
     (9095, 18),   # USSR
     (9964, 18),   # AFRICA
     (11605, 18),  # AMERICA
-    (100, 2),     # the mirror match: the same team again, on the right
 ]
 
 # (roster frame, roster column) -> [(roster name, HUD characters), ...], in
@@ -263,12 +407,14 @@ HUD_WIDTH = 5
 def hud_entries(ciram, roster):
     """Expand HUD_NAMES into sidecar entries.
 
-    `roster` maps (frame, row, col) -> the English the roster entry writes
-    there; it is what makes the prefix rule checkable rather than a promise.
+    `roster` is the set of (frame, row, col, English) the roster entries write;
+    it is what makes the prefix rule checkable rather than a promise. It is a
+    set, not a map, because a cell can hold one team or another (the VS
+    screen's left column is shared by all eight), each with its own gate.
     """
     out = []
-    columns = (([HUD_LEFT], HUD_COL_LEFT, HUD_RAM_LEFT),
-               (HUD_RIGHT, HUD_COL_RIGHT, HUD_RAM_RIGHT))
+    columns = ((HUD_TEAMS, HUD_COL_LEFT, HUD_RAM_LEFT),
+               (HUD_TEAMS, HUD_COL_RIGHT, HUD_RAM_RIGHT))
     for teams, hud_col, rams in columns:
         for frame, col in teams:
             for i, (name, hud_len) in enumerate(HUD_NAMES[(frame, col)]):
@@ -280,10 +426,11 @@ def hud_entries(ciram, roster):
                 if span < 2:
                     sys.exit("hud: roster f%d r%d c%d has a %d-cell run"
                              % (frame, row, col, span))
-                known = roster.get((frame, row, col))
-                if known != name:
-                    sys.exit("hud: f%d r%d c%d is %r in the roster, %r here"
-                             % (frame, row, col, known, name))
+                if (frame, row, col, name) not in roster:
+                    have = sorted(en for f, r, c, en in roster
+                                  if (f, r, c) == (frame, row, col))
+                    sys.exit("hud: f%d r%d c%d is %s in the roster, %r here"
+                             % (frame, row, col, have or "absent", name))
                 if not 1 <= hud_len <= min(HUD_WIDTH, len(name)):
                     sys.exit("hud: %s: %d of %d characters does not fit"
                              % (name, hud_len, len(name)))
@@ -321,19 +468,166 @@ def find_source(ram, orig):
     return off, 1
 
 
+def sidecar_key(line):
+    """(nt, row, col, english) for an NT line, or None for anything else."""
+    if not line.startswith("NT "):
+        return None
+    try:
+        left, en = line.split("|", 1)
+        f = left.split()
+        return (int(f[1]), int(f[2]), int(f[3]), en.strip())
+    except (ValueError, IndexError):
+        return None
+
+
+_NT_LINE = re.compile(
+    r"^NT (\d+)\s+(\d+)\s+(\d+)"
+    r"(?:\s+@([0-9a-fA-F]{4}))?\s*=\s*(\d+):([0-9a-fA-F]{8})\s*\|\s*(.*)$")
+
+
+def parse_nt(line):
+    """(nt, row, col, ram, span, crc, english) for an NT line, or None."""
+    m = _NT_LINE.match(line)
+    if not m:
+        return None
+    nt, row, col, ram, span, crc, en = m.groups()
+    return (int(nt), int(row), int(col),
+            int(ram, 16) if ram else None, int(span), crc.lower(), en.strip())
+
+
+def add_left_column(base):
+    """Append the VS screens' left column to an existing sidecar.
+
+    In a VS match both players pick on the same screen and may pick the same
+    team, so the left column carries exactly the runs the right column does:
+    the team name in row 9 and the six roster names in rows 14-19 at column 2.
+    A team name is centred in its half of row 9, at 8 - ceil(span/2) (measured
+    on all eight teams: HANAZONO 4, ENGLAND 5, INDIA 6, ICELAND 4, CHINA 5,
+    USSR 6, AFRICA 6, AMERICA 6); roster names always start at column 2.
+
+    The gate is copied from the sidecar's own right-hand line, not measured
+    again: it is the same run, cell for cell, and a CRC is a hash of the run,
+    so the copy is the original measurement applied to a second cell. That is
+    what lets this run without the capture the right-hand gates came from.
+    Lines already in the sidecar are skipped, so the frame-100 NEKKETSU column
+    (and the 18 NEKKETSU HUD lines) are left exactly as they are.
+
+    The HUD's left-hand cells get one entry per team name and row, gated on the
+    right HUD's line for the same short form and written to the left buffer.
+    Two different long names can share a short form (SHINICHI and SHINTAROU are
+    both 'SHIN'); they keep separate gates, which is why this derives every
+    matching line rather than one per (cell, English).
+    """
+    path = pathlib.Path(base)
+    base_lines = path.read_text().splitlines()
+
+    cells = {}          # (nt, row, col) -> [(english, span, crc), ...]
+    have = set()        # (nt, row, col, english, span, crc), the exact lines
+    for line in base_lines:
+        p = parse_nt(line)
+        if p is None:
+            continue
+        nt, row, col, ram, span, crc, en = p
+        cells.setdefault((nt, row, col), []).append((en, span, crc))
+        have.add((nt, row, col, en, span, crc))
+
+    out = []
+
+    def add(nt, row, col, span, crc, en, ram=None):
+        ident = (nt, row, col, en, span, crc)
+        if ident in have:
+            return
+        have.add(ident)
+        field = " @%04x" % ram if ram is not None else ""
+        out.append("NT %d %2d %2d%s = %d:%s | %s"
+                   % (nt, row, col, field, span, crc, en))
+
+    def gate(nt, row, col, en):
+        """The one base line at (nt, row, col) whose English is `en`."""
+        hits = [t for t in cells.get((nt, row, col), []) if t[0] == en]
+        if len(hits) != 1:
+            sys.exit("left column: %d base lines at nt%d r%d c%d | %s, want 1"
+                     % (len(hits), nt, row, col, en))
+        return hits[0][1], hits[0][2]
+
+    for entry in TRANSLATIONS:
+        frame, nt, row, col, span, en = entry[:6]
+        if row == 9 and col >= 20:
+            span, crc = gate(nt, row, col, en)
+            add(nt, row, 8 - (span + 1) // 2, span, crc, en)
+        elif 14 <= row <= 19 and col == 18:
+            span, crc = gate(nt, row, col, en)
+            add(nt, row, 2, span, crc, en)
+
+    for frame, col in HUD_TEAMS:
+        for name, hud_len in HUD_NAMES[(frame, col)]:
+            en = name[:hud_len]
+            for hrow, ram in zip(HUD_ROWS, HUD_RAM_LEFT):
+                hits = [t for t in cells.get((0, hrow, HUD_COL_RIGHT), [])
+                        if t[0] == en]
+                if not hits:
+                    sys.exit("left column: no right HUD line r%d | %s"
+                             % (hrow, en))
+                for span, crc in {(t[1], t[2]) for t in hits}:
+                    add(0, hrow, HUD_COL_LEFT, span, crc, en, ram)
+
+    path.write_text("\n".join(base_lines + out) + "\n")
+    print("added %d left-column lines to %s" % (len(out), path))
+
+
 def main():
-    log = sys.argv[1] if len(sys.argv) > 1 else "/tmp/jp_fl.bin"
+    argv = sys.argv[1:]
     out = pathlib.Path(__file__).resolve().parents[2] / "text" / "sdb_text_jp_en.txt"
 
+    # --left FILE adds the VS screens' left column to that sidecar from its
+    # own right-hand lines; see add_left_column(). No frame log is read.
+    if argv and (argv[0] == "--left" or argv[0].startswith("--left=")):
+        if argv[0] == "--left":
+            if len(argv) != 2:
+                sys.exit("--left needs a sidecar")
+            add_left_column(argv[1])
+        else:
+            add_left_column(argv[0].split("=", 1)[1])
+        return
+
+    # --base FILE keeps the entries already in the sidecar and only adds or
+    # replaces the ones whose source frames are present in the logs given.
+    # The full played capture is not always available, and regenerating from a
+    # different run would rewrite every CRC. The HUD table is left alone in
+    # this mode (it lives entirely in the base).
+    base = None
+    if argv and (argv[0] == "--base" or argv[0].startswith("--base=")):
+        if argv[0] == "--base":
+            if len(argv) < 3:
+                sys.exit("--base needs a sidecar and at least one log")
+            base, argv = argv[1], argv[2:]
+        else:
+            base, argv = argv[0].split("=", 1)[1], argv[1:]
+    logs = argv or ["/tmp/jp_fl.bin"]
+
+    # With overlapping logs a later one wins; the caller passes the run that
+    # owns a frame last. In --base mode the entries that are missing from
+    # every log are exactly the old ones, and the base supplies them.
     frames = {t[0] for t in TRANSLATIONS}
     ciram, ram = {}, {}
-    for r in cycframe.records(log, want=("frame", "ciram", "ram")):
-        if r.frame in frames:
-            ciram[r.frame] = r.ciram
-            ram[r.frame] = r.ram
-    missing = frames - ciram.keys()
-    if missing:
-        sys.exit("frames not in %s: %s" % (log, sorted(missing)))
+    for log in logs:
+        for r in cycframe.records(log, want=("frame", "ciram", "ram")):
+            if r.frame in frames:
+                ciram[r.frame] = r.ciram
+                ram[r.frame] = r.ram
+    if not base:
+        missing = frames - ciram.keys()
+        if missing:
+            sys.exit("frames not in %s: %s" % (", ".join(logs), sorted(missing)))
+
+    base_lines = []
+    base_index = {}
+    if base:
+        base_lines = pathlib.Path(base).read_text().splitlines()
+        for i, line in enumerate(base_lines):
+            k = sidecar_key(line)
+            if k is not None:
+                base_index[k] = i
 
     lines = [
         "# English substitutions for the Japanese build.",
@@ -363,21 +657,37 @@ def main():
         "# Generated by tools/text/mk_sidecar.py -- edit TRANSLATIONS there.",
         "",
     ]
-    roster = {(t[0], t[2], t[3]): t[5] for t in TRANSLATIONS if 14 <= t[2] <= 19}
-    entries = list(TRANSLATIONS) + hud_entries(ciram, roster)
+    if base:
+        lines = []          # the base already carries the header
+        entries = list(TRANSLATIONS) + left_column_entries()
+    else:
+        entries = list(TRANSLATIONS) + left_column_entries()
+        roster = {(t[0], t[2], t[3], t[5])
+                  for t in entries if 14 <= t[2] <= 19}
+        entries += hud_entries(ciram, roster)
     for entry in entries:
         frame, nt, row, col, span, en = entry[:6]
         forced = entry[6] if len(entry) > 6 else None
         src = entry[7] if len(entry) > 7 else None
+        key = (nt, row, col, en)
+        gate_frame = frame
         if src is not None:
-            frame, srow, scol = src
-            base = nt * 1024 + srow * 32 + scol
+            gate_frame, srow, scol = src
+            if gate_frame not in ciram:
+                if base and key in base_index:
+                    continue
+                sys.exit("source frame %d not in the logs" % gate_frame)
+            base_off = nt * 1024 + srow * 32 + scol
             span = 0
-            while scol + span < 32 and ciram[frame][base + span]:
+            while scol + span < 32 and ciram[gate_frame][base_off + span]:
                 span += 1
         else:
-            base = nt * 1024 + row * 32 + col
-        orig = bytes(ciram[frame][base:base + span])
+            if frame not in ciram:
+                if base and key in base_index:
+                    continue
+                sys.exit("frame %d not in %s" % (frame, ", ".join(logs)))
+            base_off = nt * 1024 + row * 32 + col
+        orig = bytes(ciram[gate_frame][base_off:base_off + span])
         if not any(orig):
             print("warning: frame %d r%d c%d is all blank; the run cannot hash"
                   " to anything but zeros -- skipped" % (frame, row, col),
@@ -388,11 +698,15 @@ def main():
                   % (frame, row, col), file=sys.stderr)
             continue
         hexs = "%d:%08x" % (len(orig), binascii.crc32(orig))
-        addr, nhits = find_source(ram[frame], bytes(orig))
+        addr, nhits = find_source(ram[gate_frame], bytes(orig))
         if forced is not None:
             addr = forced
         field = " @%04x" % addr if addr is not None else ""
-        lines.append("NT %d %2d %2d%s = %s | %s" % (nt, row, col, field, hexs, en))
+        line = "NT %d %2d %2d%s = %s | %s" % (nt, row, col, field, hexs, en)
+        if base and key in base_index:
+            base_lines[base_index[key]] = line
+        else:
+            lines.append(line)
         if addr is not None:
             print("  %-22s -> @%04x%s" % (en[:22], addr,
                                           " (forced)" if forced is not None else ""))
@@ -402,8 +716,13 @@ def main():
         if col + max(span, len(en)) > 32:
             print("warning: f%d r%d c%d: %d chars runs past the row"
                   % (frame, row, col, len(en)), file=sys.stderr)
-    out.write_text("\n".join(lines) + "\n")
-    print("wrote %s (%d lines)" % (out, len(entries)))
+    if base:
+        text = "\n".join(base_lines + lines) + "\n"
+        out.write_text(text)
+        print("updated %s (%d entries kept, %d new)" % (out, len(base_lines), len(lines)))
+    else:
+        out.write_text("\n".join(lines) + "\n")
+        print("wrote %s (%d lines)" % (out, len(entries)))
 
 
 if __name__ == "__main__":

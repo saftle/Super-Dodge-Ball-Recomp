@@ -23,10 +23,11 @@
 - **Release**: v1.0 published; both cartridges build and verify on this machine.
 - **Mods**: flicker fix, widescreen (margin sprites + reveal), PPU overclocking,
   diorama, CRT/composite, upscaler — all off by default; cheats via the in-game
-  menu; the JP build ships a fan English translation, **in progress** (item 27).
+  menu; the JP build ships a fan English translation with full coverage of the
+  captured screens (item 27).
 - **Frontier**: the margin gates' recorded baselines are not believable
   (item 19); the §20 split-character camera term is the largest open technical
-  item; the translation is actively being extended.
+  item.
 
 ## Open Items
 0. **Cross-region play and 4-player Bean Ball** — the 4-player code is **found**: `GEUOLZZA`, an 8-char Game Genie that enables the hidden 4-player Bean Ball mode on either cartridge (documented on The Cutting Room Floor and in OpenEmu's FCEU-Core source). It is in `cheats/Nekketsu Koukou Dodgeball-bu (Japan).cht`, ships disabled, and loads on the JP build — the decoder reports "if the byte at `$92BB` reads `$02`, the CPU reads `$04` instead", which is the substitution the code specifies. Cross-region play (a USA build loading the Japanese ROM and vice versa) is still not done: the launcher refuses it by design, and the mod identity is the build's own payload CRC. **Launcher Famicom styling does not exist upstream yet** — recomp-ui's `"FAMICOM"` alias maps to the NES profile (`kSystemProfileNes`), so the JP build shows the NES controller and NES branding in the launcher. Both need upstream contributions in recomp-ui; the submodules are never edited in place. Nothing else is known for the Japanese cartridge — no health, lives or score codes exist in any public database, and the USA file's thirteen RAM addresses are not carried over, because a cheat sheet for a different machine is worse than none.
@@ -81,17 +82,6 @@
 
     **PARTLY SHIPPED (2026-10-22, research §36).** Three of the margin's questions are now asked **in the machine's own columns** rather than at the margin's placement, which is the camera term itself: a part standing in the **revealed band** is drawn at the OAM column the game wrote to it (the band's copy is a completion of the machine's copy, so it belongs at the same column), and the **retirement** test asks the ownership map where the machine painted rather than where the margin placed. Measured on a played capture: the ball's left half, which the machine held at OAM X 7 while the margin drew a second copy of it at column 0, is now one ball; and the machine's own 256 columns are untouched (0 px inside the run, pre against post, 400 sweep frames). The gate is `tools/widescreen/gate_margin.sh`, a pre/post harness, because the margin's recorded baselines do not reproduce (item 19). **What the camera term still needs** is the ownership map answering the question the picture asks (piece 1 above) and the per-object flag (piece 2) — the placement of a **margin-only** object is unchanged and still drifts with the camera, which §35 measured at 68 columns.
 
-27. **The fan-made Japanese→English translation — in progress; the mode ships, coverage does not (research §42, §42.4).** The Japanese cartridge has no English release, so the English here is written for this project; the USA build's own text is already English and this does not touch it. The font patch and the sidecar's 269 entries cover the story-mode flow, the rosters and the match HUD; the full 33,500-frame played vector shows no Japanese text surviving outside the title-screen logo and the boot frames. What is left, found by playing the JP build and captured by the owner's own recorded vectors (all committed under `tas/vectors/`):
-
-    | screen | vector | what is untranslated |
-    |---|---|---|
-    | stage menu transition (DIFF: layout) | `sdb_jpdiff.input` | the `DIFF:` label, to become **DIFFICULTY** per the owner's request, and the value — the existing 10-cell `DIFFICULTY: NORMAL` entry is dead (the 5-cell `DIFF:` entry is applied first and rewrites cols 10-14); EASY exists at col 17 (`4:5b43c52c`), NORMAL `3:84c13c38` and HARD `6:3768e269` need their own col-17 entries |
-    | stage cards | `sdb_jpstage_normal.input`, `sdb_jpstage_hard.input` | the difficulty value (ふつう → NORMAL, むずかしい → HARD) — same runs as above, same fix |
-    | Bean Ball menus | `sdb_jp_beanball.input` | the header at row 3 (`15:1e094aac`), NEKKETSU KOUKOU at row 7 (`8:98ceafce`), the select header at row 4 (five runs: `4:e4629375` `4:57b6ca3c` `1:18b82d07` `3:ffeeccd3` `4:4f26d78c`), the six names at rows 11/17/23 on both sides (roster CRCs: KUNIO `fe9be1b7`, HIROSHI `26a196e8`, KOSHI `81d7644c`, ICHIROU `25c6212d`, SHINICHI `da4997a8`, MITSUHIRO `c74866c8`) |
-    | 2-player (VS) mode menus | `sdb_jp_vs2p.input` | the header at row 3 (`5:f9192e33` + `4:7311475e`), the eight stage names at rows 9-23 on both sides (column heads `9:ea6d6b0a` / `8:98ceafce` at row 7, then the story-mode CRCs `ff2a9c9b b2afb896 ae1ae1d0 ad6b8d3d ca616706 e3c01f29 404f86c6 44c2fa74`), and the right-hand column at rows 14-19 col 18 in the mirror match (the player's own team — the roster's runs there, not the mirror-match col-18 entries, which are dead on this screen) |
-
-    The stadium-course vectors are inert against this work: these are menu populations, only reachable by playing into them, which is why the repro vectors exist and why they are committed. Headless JA frame-logs of these short menu vectors reproduce the users' screens, so the work is gateable with `tools/text/check_translation.py` (correctness) plus `tools/text/find_untranslated.py` (coverage) on the same five logs; the runs were made with `--cheat '043B:00;0403:00;03CB:00'`, which must match for the comparison to mean anything. The unfinished entries are deliberately not in the sidecar yet — writing them needs the run length and CRC-32 taken from the JP frame-log, and the whole point of the gate is that the numbers be measured, not guessed.
-
 ## Completed items
 
 Decision rationale for completed items lives in [`research.md`](research.md),
@@ -128,6 +118,16 @@ keyed to the original plan item number. Brief status:
 - **24** Margin's clock and depth order — fixed. Rationale: research §39.
 - **25** Mod toggle blank — fixed (activation pass runs all reset callbacks).
   Rationale: research §26.
+- **27** Japanese→English translation — **complete**. The remaining menu
+  families are done: the stage-card `DIFFICULTY` label and all three values, the
+  Bean Ball menus, and the two-player (VS) menus, measured from the five
+  committed `tas/vectors/sdb_jp*.input` captures. Coverage is now 0 uncovered
+  runs over every one of them, and the English is byte-exact against the sidecar
+  simulation. Both columns of the VS team-select screen and both match-HUD
+  columns are covered — the players may pick the same team, so the left side is
+  not only NEKKETSU (§42.3). What is left is not text: the title logo and the
+  game's baked-in graphic tiles stay Japanese. Rationale and the measured entry
+  shapes: research §42.4.
 
 ## Deferred
 

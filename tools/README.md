@@ -70,7 +70,7 @@ tool's own README where present (e.g. [`widescreen/README.md`](widescreen/README
 - `tools/overclock/` — PPU-overclocking oracle harness (MesenCE sandbox).
 - `tools/audio/` — WAV comparison for the band-limited synth (`wav_compare.py`).
 - `tools/text/` — the translation's tooling (`mk_sidecar.py`, `check_translation.py`, `find_untranslated.py`).
-- `tools/text/mk_sidecar.py` — generate the sidecar from a JP frame-log; edit `TRANSLATIONS` there, never the sidecar.
+- `tools/text/mk_sidecar.py` — generate the sidecar from one or more JP frame-logs (one per input vector); `--base` adds or replaces measured entries in an existing sidecar, leaving its old CRCs and HUD table alone; `--left` adds the VS team-select screens' left column by copying each gate from the sidecar's right-hand line (the same run, at the left cell), so no capture is needed. Edit `TRANSLATIONS` there, never the sidecar.
 - `tools/frame_gen/` — MesenCE frame export + oracle Lua probes (`oracle_dump.lua`, `vram_trace.lua`, `zp_watch.lua`, `lua_probe.lua`).
 - `tools/release/` — the release chain: `release.sh` (one command), `build.sh`, `build-mingw.sh`, `gate-mingw.sh`, `package.py`, `appimage/`, `flatpak/`, `cartridge.sh`.
 - `tools/compare_frames.py` — screenshot comparison (tolerance-based; state bytes decide).
