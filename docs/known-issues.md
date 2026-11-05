@@ -22,6 +22,19 @@ once left a capture's `state.toml` with all features `enabled = false`, and the
 next replay silently ran stock — a different guest, reported as 77 changed
 frames. Copy the catalog per run; never overlap runs that share it.
 
+## A capture's config must carry the player's input map
+
+`play_record.sh` writes the window config from scratch so the picture cannot drift
+with the launcher, but bindings are not picture state: they decide who can play.
+The compiled defaults put player 1 on the keyboard and player 2 on a **gamepad
+with no keyboard keys** (`cyc_bindings_default`, `cyc_input.c`), so a config that
+drops `[Input]`/`[Keyboard.PlayerN]` leaves a launcher-configured keyboard player
+2 unbound — those P2 keys work in game, do nothing while recording, and the
+vector comes out P1-only (`2:` lines absent). The script copies the input sections
+out of `${BUILD_DIR}/config.ini` (`SDB_BINDINGS=launcher`, the default);
+`SDB_BINDINGS=default` is the stock reproduction. Before blaming the game, check a
+played vector for `2:` lines.
+
 ## Windowed `--present-out` runs the game in slow motion — pin the capture resolution
 
 **Measured, not inferred.** 600–900 windowed frames under Xvfb, same schedule;

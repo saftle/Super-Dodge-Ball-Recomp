@@ -171,6 +171,19 @@
 #                   early. A handicap, not a kill switch.
 #   SDB_LAUNCHER    1 keeps the recomp-ui launcher; 0 skips it  (default 0)
 #   SDB_UNCAPPED    1 runs as fast as the machine can    (default 0, frame-paced)
+#   SDB_BINDINGS    which input map the capture runs with: launcher | default
+#                   (default launcher). The window's config is written from
+#                   scratch so the PICTURE cannot drift with the launcher, but
+#                   input bindings change no pixel and decide who can play at
+#                   all, so they must be the player's. launcher copies the
+#                   [Input], [Keyboard.Player*], [Gamepad.Player*] and shortcut
+#                   sections out of ${BUILD_DIR}/config.ini. Without that copy a
+#                   launcher-made keyboard player 2 is UNBOUND -- the compiled
+#                   defaults give player 2 a gamepad and no keys -- so P2 keys
+#                   that work in game do nothing in the capture and the vector
+#                   comes out P1-only. default (or a missing launcher config)
+#                   leaves cyc_bindings_default in charge: player 1 keyboard,
+#                   player 2 gamepad.
 #   SDB_TCP         port for the host's debug server, so a tap can sample the
 #                   RUNNING WINDOW's RAM (default: off unless SDB_ANCHOR is on).
 #                   The windowed host has no --frame-log -- that is the headless
@@ -319,6 +332,7 @@ SHOT_EVERY="${SDB_SHOT_EVERY:-1}"
 SCALE="${SDB_SCALE:-1}"
 LAUNCHER="${SDB_LAUNCHER:-0}"
 UNCAPPED="${SDB_UNCAPPED:-0}"
+BINDINGS="${SDB_BINDINGS:-launcher}"
 TCP="${SDB_TCP:-}"
 
 # The anchor. Note the `-` and not `:-` again, for the same reason as SDB_MODS:
@@ -390,6 +404,18 @@ else
     BUILD_DIR="build-cycle"
 fi
 
+# Refuse a bad SDB_BINDINGS here, before the output folder is cleared: a typo
+# that fell through to "not launcher" would silently produce the compiled
+# defaults, which is exactly the P2-unbound failure the knob exists to stop.
+case "$BINDINGS" in
+    launcher|default) ;;
+    *)
+        echo "play_record: SDB_BINDINGS=$BINDINGS is neither launcher nor default." >&2
+        echo "             launcher copies the input map from $BUILD_DIR/config.ini;" >&2
+        echo "             default uses cyc_bindings_default (P1 keyboard, P2 gamepad)." >&2
+        exit 2 ;;
+esac
+
 if [ ! -f "$ROM" ]; then
     echo "play_record: no ROM at $ROM" >&2
     exit 1
@@ -428,37 +454,52 @@ rm -f "$OUT"/w_*.png "$OUT"/trace.log "$OUT"/repro.input \
 #
 # At 1x the same shot is 300 KB and every frame is affordable.
 #
-# THE CONFIG IS WRITTEN FROM SCRATCH, NOT DERIVED. This used to be
+# THE PICTURE IS WRITTEN FROM SCRATCH. THE INPUT MAP IS NOT.
+#
+# The display keys used to be derived with
 #   sed ... build-cycle/config.ini > "$OUT/config.ini"
 # which pinned three keys and inherited every other one -- and
 # build-cycle/config.ini is owned by the launcher and rewritten by it and by the
 # in-game menu. So a capture silently depended on shared mutable state that
 # nothing in the capture recorded: toggle LinearFilter in the launcher and every
 # LATER capture is a different picture, for a reason that has nothing to do with
-# the game. The whole point of SDB_SCALE / SDB_MODS / SDB_ASPECT is that the
-# capture is a function of its parameters; deriving the pins from a file the
-# launcher owns puts that back.
+# the game.
 #
-# So every key the capture depends on is pinned here, explicitly, and nothing is
-# inherited. What is NOT listed -- Player1Source and the bindings -- comes from
-# cyc_bindings_default (cyc_input.c), which is already the arrangement the old
-# derivation was preserving: player 1 on the KEYBOARD, player 2 on the
-# controller, A=Z B=X Select=\ Start=Return arrows. Losing Player1Source used to
-# be the trap here -- a config without it records the whole session on port 2
-# and the guest sees nothing -- and that cannot happen now, because the default
-# IS 1.
-#
-# IntegerScale and LinearFilter are pinned too, and they were the live risk:
-# LinearFilter changes the captured image directly, and neither was pinned
+# So every DISPLAY key the capture depends on is pinned here, explicitly, and no
+# display key is inherited. IntegerScale and LinearFilter were the live risk --
+# LinearFilter changes the captured image directly -- and neither was pinned
 # before. HdPackEnabled is off so a texture pack found on the machine cannot
 # change the capture either.
 #
-# The file you find in tmp/<name>/ afterwards is LONGER than this: the host saves
-# the whole settings set on exit, so the pins sit at the top and every default
-# the host filled in is spelled out below them. That is worth having -- the
-# capture then records the complete machine it was made on rather than the six
-# keys somebody remembered to pin.
-cat > "$OUT/config.ini" <<EOF
+# INPUT BINDINGS ARE THE OTHER CASE. They change no pixel, but they decide who
+# can play at all, so they have to be the map the player uses in game. The
+# compiled defaults put player 1 on the KEYBOARD and player 2 on a GAMEPAD with
+# no keyboard keys (cyc_bindings_default, cyc_input.c:37-56). A launcher-made
+# keyboard player 2 is therefore unbound in a capture whose config drops
+# [Input]/[Keyboard.Player2]: those P2 keys work in game, do nothing while
+# recording, and the vector comes out P1-only. SDB_BINDINGS=launcher (the
+# default) copies exactly the input sections out of ${BUILD_DIR}/config.ini;
+# SDB_BINDINGS=default keeps cyc_bindings_default for a stock reproduction.
+#
+# The sections are copied whole rather than re-typed value by value, because
+# re-typing is how they drift. The file you find in tmp/<name>/ afterwards is
+# LONGER than this: the host saves the whole settings set on exit, so the pins
+# and the bindings sit at the top and every key the host filled in is spelled
+# out below them -- the capture records the input map it actually ran with.
+
+BINDINGS_FROM="$BINDINGS"
+if [ "$BINDINGS" = "launcher" ]; then
+    if [ -f "$BUILD_DIR/config.ini" ]; then
+        BINDINGS_FROM="launcher ($BUILD_DIR/config.ini)"
+    else
+        echo "    note: no $BUILD_DIR/config.ini, so the input map is" >&2
+        echo "          cyc_bindings_default (P1 keyboard, P2 gamepad)." >&2
+        BINDINGS_FROM="defaults (no launcher config)"
+    fi
+fi
+
+{
+    cat <<EOF
 [Display]
 WindowScale = $SCALE
 Fullscreen = 0
@@ -467,6 +508,22 @@ LinearFilter = 0
 VSync = 0
 HdPackEnabled = 0
 EOF
+    if [ "$BINDINGS" = "launcher" ] && [ -f "$BUILD_DIR/config.ini" ]; then
+        printf '\n# input map copied from %s (the launcher'"'"'s), by SDB_BINDINGS=launcher\n' \
+               "$BUILD_DIR/config.ini"
+        # Only the input sections. Display/audio/launcher keys are deliberately
+        # left out: those are the picture pins above, and inheriting them is the
+        # regression this file's rewrite exists to stop.
+        awk '
+            /^\[/ {
+                keep = ($0 == "[Input]" || $0 ~ /^\[(Keyboard|Gamepad)\.(Player[1-9]|Shortcuts)\]$/)
+                if (keep) print
+                next
+            }
+            keep { print }
+        ' "$BUILD_DIR/config.ini"
+    fi
+} > "$OUT/config.ini"
 
 # A private copy of the catalog. ${BUILD_DIR}/mods/state.toml is SHARED MUTABLE
 # state, and two concurrent runs can leave a feature enabled=false, which makes
@@ -572,6 +629,7 @@ echo "    diorama -> $DIO (forced on the command line, docs/diorama.md)"
 echo "    captures-> $CAPTURES (sdbw/sdbc/sdbv/sdbb/sdbp in trace.log)"
 echo "    trace   -> $OUT/trace.log"
 echo "    shots   -> $OUT/w_<frame>.png (every $SHOT_EVERY)"
+echo "    input   -> $BINDINGS_FROM"
 if [ "$ANCHOR" != "0" ]; then
     echo "    tcp     -> 127.0.0.1:$TCP (the anchor helper; it connects and waits)"
 elif [ -n "$TCP" ]; then
@@ -715,6 +773,7 @@ set -e
   echo "shot every  = $SHOT_EVERY"
   echo "cheats      = ${CHEAT_FLAG:-none}"
   echo "launcher    = $( [ "$LAUNCHER" = "1" ] && echo on || echo off )"
+  echo "bindings    = $BINDINGS_FROM"
   echo "command     = $GAME ${ARGS[*]}"
 } > "$OUT/run-args.txt"
 
