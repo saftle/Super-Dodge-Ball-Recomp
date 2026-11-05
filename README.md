@@ -14,7 +14,8 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 · JP build verified the same way (600 frames, plus all five widescreen gates) |
 | **Mods** | 3, all **off by default** — flicker removal, widescreen with margin sprites, PPU overclocking |
 | **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
-| **Engine patches** | 3 — two opt-in diorama profile flags and the opt-in band-limited audio synthesizer. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
+| **Engine patches** | 5 — two opt-in diorama profile flags, the opt-in band-limited audio synthesizer, the game-UI overlay hook, and the launcher's Language row. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
+| **Language** | the Japanese build ships a **fan-made English translation** — in progress, and the only English the Japanese cartridge has ever had ([Language](#language-japanese-build-only)). Opt-in, default Japanese |
 | **Open bugs** | 2, both in the flicker mod's presentation layer |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley — framework questions belong upstream, game-specific issues belong [here](https://github.com/saftle/Super-Dodge-Ball-Recomp/issues). **This port is in active development; expect rough edges.**
@@ -121,6 +122,14 @@ It prints exactly what is missing and stops rather than failing later.
 Four mods, all in the launcher's **Mods** screen, all **off by default**. With all
 four off the build is byte-identical to the unmodded game. Cheats are a fifth
 thing and are reached differently — see [Cheats](#cheats) below.
+
+**And this project ships a fan-made translation of the Japanese cartridge, in
+progress.** Nekketsu Koukou Dodgeball-bu — the original Japanese game — has no
+English release, so the English shipped here is written for this project; it is
+in progress, it is a translation mod rather than a different game, and it is not
+complete (see [Language](#language-japanese-build-only) and
+[`docs/plan.md` 27](docs/plan.md)). Support for both cartridges is what the rest
+of this document describes; the translation is an addition on top of it.
 
 They are ordinary mod packages — manifests in `mods/packages/`, selectable and
 deselectable at runtime. Nothing is patched into your ROM, and each section below
@@ -495,6 +504,42 @@ From a terminal, for scripted work:
 switching a cheat off in the menu does the same, which is not automatic and was a
 real bug before it was one.
 
+## Language (Japanese build only)
+
+*JP build → launcher → LOCALIZATION → Language, or `--language english`*
+
+Nekketsu Koukou Dodgeball-bu ships its text in a kana font with no Latin glyphs, so
+this project wrote one. **The Japanese cartridge has no English release, and the
+English shipped here is a fan translation** — a translation mod, produced for this
+project and nowhere else, and still in progress. It does not exist anywhere else:
+this is not a redistribution of a localization and not a port; it is the English
+text this project wrote, applied at runtime to the original Japanese game, partial
+and growing. Support for both cartridges comes first; the translation is on top of
+that.
+
+The mechanism: the kana glyphs are redrawn as Latin at
+runtime, and each screen's text is substituted in the frame it is drawn — the nametable
+is rewritten at frame end, and the one population the game keeps a CPU RAM copy of (the
+match HUD) is rewritten there too. No ROM bytes ship in this repository; the sidecar's
+gate is a length and a CRC-32 of the Japanese run, not the tiles.
+
+**Japanese is the default.** The launcher's `Language` row (persisted as `[Display] Language`
+in `config.ini`) and `--language english` both select English; `--language japanese` selects
+the cartridge's own text, which is also what a fresh build runs, byte-identical to stock.
+The USA build ignores the option entirely — it is already in English.
+
+**What is covered**: the title/menu/team-select flow, change-positions, difficulty EASY,
+the seven stage cards' opponent names, the rosters, the match HUD (every name of every
+team in every row — the roster names are the HUD names, cut to the field's five cells,
+so the two screens can never disagree), and the story-mode play captures.
+
+**What is not** (in progress — [`docs/plan.md` 27](docs/plan.md)): the Bean Ball menus,
+the two-player mode menus, and the stage-card difficulty values (`DIFF: NORMAL` /
+`むずかしい` / `ふつう` do not come out as English yet). The English is verified by a gate,
+not by eye: `tools/text/check_translation.py` rebuilds the English CIRAM from the Japanese
+run and requires the English log to match it byte for byte — see
+[Verification](#verification).
+
 ## Controls
 
 | NES button | Keyboard | Gamepad 1 |
@@ -532,7 +577,9 @@ through team select, and blargg's CPU suite passes 25/25 on this engine.
 
 **Not tested:** a full playthrough to completion, with a human, including winning
 rounds and the level-switch screens. That is the main reason the flicker mod stays
-opt-in.
+opt-in. The Japanese build's English mode is likewise partial — it is a fan
+translation, in progress ([Language](#language-japanese-build-only),
+[`docs/plan.md` 27](docs/plan.md)).
 
 ### One open bug, and a gate caveat
 
@@ -592,7 +639,7 @@ opt-in.
   the margin's `drawn` count by −16/+44/+96/−105 over 3000 frames. A gate that only
   runs one course is a gate that only knows one course.
 
-### Resolved, and worth not re-investigating
+### More resolved, and worth not re-investigating
 
 - ~~**Sprite judder while the camera pans**~~ — **it is the game's own cadence.**
   The game updates its camera and its sprite OAM two frames apart, so a running
@@ -657,6 +704,8 @@ by content.
 | [`src/sdb_cheats.c`](src/sdb_cheats.c) | **The cheat engine.** Separate because it is the one thing here that writes guest RAM |
 | [`src/sdb_demo.c`](src/sdb_demo.c) · [`src/sdb_demo.h`](src/sdb_demo.h) · [`src/sdb_demo_ui.cpp`](src/sdb_demo_ui.cpp) | **The demo capture/replay system.** Separate unit like the cheats — records and replays guest state, never writes it |
 | [`src/cycle_seeds.txt`](src/cycle_seeds.txt) | Discovery roots that make the hooked sprite emitters recompiled rather than interpreted, plus a coverage list of every other address that ran interpreted |
+| [`src/sdb_text.c`](src/sdb_text.c) · [`src/sdb_text.h`](src/sdb_text.h) | **The runtime Japanese→English translation** (JP build). Separate unit like the cheats — it rewrites part of the cartridge image, not just the presentation |
+| [`text/sdb_text_jp_en.txt`](text/sdb_text_jp_en.txt) | The English sidecar for the above. Generated by `tools/text/mk_sidecar.py`; the gate is a length + CRC-32 of the Japanese run, never tile bytes |
 | [`cheats/`](cheats/) | The `.cht` cheat file, copied beside the executable at build time. Every entry ships off |
 | `mods/packages/` | One manifest-only package per mod, copied beside the executable at build time |
 | [`CMakeLists.txt`](CMakeLists.txt) | The game project. Wraps the engine's own project file and adds what that file cannot express, which is why the submodule stays pristine |
@@ -664,11 +713,11 @@ by content.
 | [`tools/release/`](tools/release/) | The release recipe: the per-platform builds, the packager, the AppImage, the Flatpak manifest, and the box art |
 | [`tools/release/release.sh`](tools/release/release.sh) | **The release, in one command** — builds all four artifacts, gates them, verifies them and publishes them. The ROM never leaves the machine that owns it |
 | [`NOTICE.md`](NOTICE.md) · [`LICENSE.md`](LICENSE.md) | Attribution for everything this is built on, and the licence |
-| `external/nesrecomp/` | Pinned engine submodule, **pristine** — this port carries no engine patches |
+| `external/nesrecomp/` | Pinned engine submodule (`e8091c8`); the working tree carries the five active patches (applied by `setup.sh`, never committed in) — see [`patches/README.md`](patches/README.md) |
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
 | `external/mesence/` | MesenCE, the reference emulator |
 | `tools/` | Measurement harnesses — see [verification](#verification) — and the release recipe in [`tools/release/`](tools/release/) |
-| `docs/` | [`research.md`](docs/research.md) (40 sections), [`plan.md`](docs/plan.md) (the open-issues list) |
+| `docs/` | [`research.md`](docs/research.md) (42 sections), [`plan.md`](docs/plan.md) (the open-issues list) |
 | `tas/vectors/` | Recorded input vectors, including one captured from a hand-played session |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
 
@@ -685,10 +734,16 @@ Super Dodge Ball Recomp/
 │   ├── sdb_cheats.c · .h          # .cht cheats (the one thing that writes the guest)
 │   ├── sdb_demo.c · sdb_demo.h    # demo capture/replay (records, never writes)
 │   ├── sdb_demo_ui.cpp            # the in-game replay browser ( ImGui overlay)
+│   ├── sdb_text.c · sdb_text.h    # the JP build's runtime English mode (rewrites the picture's text)
+│   ├── sdb_diorama.c · .h         # the diorama (2.5D) presentation mod
+│   ├── sdb_display.c · sdb_crt_filter.c
+│   ├── sdb_epx.c · sdb_mmpx.c · sdb_xbr.c   # the pixel-art upscaler
 │   └── third_party/               # local build scratch, not shipped
 ├── cheats/                        # the .cht cheat file, copied beside the executable
 │   ├── "Super Dodge Ball (USA).cht"
 │   └── README.md                  # format table + provenance
+├── text/                          # the JP build's English sidecar, copied beside the executable
+│   └── sdb_text_jp_en.txt         # generated by tools/text/mk_sidecar.py — never hand-edited
 ├── mods/packages/                 # manifest-only packages, one per mod
 │   ├── super-dodge-ball.character-flicker/1.0.0/manifest.toml
 │   ├── super-dodge-ball.ppu-overclock/1.0.0/manifest.toml
@@ -696,7 +751,7 @@ Super Dodge Ball Recomp/
 │   ├── super-dodge-ball.crt/1.0.0/manifest.toml
 │   └── super-dodge-ball.upscaler/1.0.0/manifest.toml
 ├── external/
-│   ├── nesrecomp/                 # engine (pinned submodule, pristine)
+│   ├── nesrecomp/                 # engine (pinned submodule; working tree carries the five active patches)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
 │   ├── mesence/                   # MesenCE (pinned submodule; binary fetched at setup)
 │   └── nes-test-roms/             # blargg suite (gitignored, via setup.sh)
@@ -726,9 +781,10 @@ Super Dodge Ball Recomp/
 ├── build-release/                 # the release build (gitignored)
 ├── release/                       # the staged archives (gitignored)
 ├── patches/                       # the mechanism for an engine change awaiting
-│                                  #   upstream (four active: 001/002 profile
+│                                  #   upstream (five active: 001/002 profile
 │                                  #   flags, 003 band-limited audio,
-│                                  #   004 game-UI overlay hook)
+│                                  #   004 game-UI overlay hook,
+│                                  #   005 the launcher's Language row)
 ├── docs/                          # research.md, plan.md, assets/
 ├── VERSION                        # the release version
 ├── setup.sh · build_and_run.sh · CMakeLists.txt
@@ -874,6 +930,18 @@ measurement that decides it — margin sprites off vs on must be byte-identical 
 700 frames, the machine's own 256 columns must differ by zero pixels, `drawn` and
 `off-edge` are pinned at 33,885 and 3,951 on the sweep vector. Read those before
 changing a mod; they encode what is easy to break silently.
+
+### The Japanese translation's gate
+
+The JP build's English mode is checked with `tools/text/check_translation.py`: run the
+same vector twice — once plain, once with `--language english` — with the same `--cheat`
+flags, and it rebuilds the English CIRAM from the Japanese one by applying the sidecar
+exactly as the unit does (length + CRC-32 gate per run, English written from cell 0).
+It fails on a write the sidecar does not declare, a declared write that did not land,
+and a stale line, and the CPU RAM comparison fails on any byte outside an `@<ram>`
+buffer. Over the 33,500-frame played vector: **0 cells off**. `tools/text/find_untranslated.py`
+is the coverage instrument — it lists every uncovered group of cells still holding a
+kana-range tile, per frame.
 
 ### Frame comparison
 
@@ -1194,23 +1262,24 @@ the canonical document for constraints, verification procedures, known issues an
 every gate that has to pass before a change lands. Start here before touching
 anything.
 
-**[docs/research.md](docs/research.md)** — 40 sections of deep research: the flicker
+**[docs/research.md](docs/research.md)** — 42 sections of deep research: the flicker
 analysis and all three of its causes (§2, §2.1), the framework and how discovery
 works (§3), the NMI dispatcher and the game's fixed bank (§13), the MesenCE oracle
 (§16), PPU overclocking (§23), VSync (§24), widescreen (§25), the eleven margin-sprite
 bugs and why ten needed a human (§26), the pan judder and its proof (§27), the camera
 anchor (§28), the margin's clock — why its capture is one frame ahead of the
-picture and why its depth order is by screen row (§39), and the win transition's
-CHR-epoch rule (§40).
+picture and why its depth order is by screen row (§39), the win transition's
+CHR-epoch rule (§40), and the runtime Japanese→English translation (§42).
 
 **[docs/plan.md](docs/plan.md)** — the living project plan and the open-issues list,
 including the two open bugs and exactly what the next measurement should be.
 
 **[patches/README.md](patches/README.md)** — the mechanism for an engine change that
 still needs upstreaming, the record of the three that landed upstream
-(PRs #66, #67, #69) with what upstream changed while taking them, and the three
-active patches this project now carries (two opt-in diorama profile fields and
-the opt-in band-limited audio synthesizer).
+(PRs #66, #67, #69) with what upstream changed while taking them, and the five
+active patches this project now carries (two opt-in diorama profile fields, the
+opt-in band-limited audio synthesizer, the game-UI overlay hook, and the launcher's
+Language row for the Japanese build's English mode).
 
 ## References
 

@@ -1,0 +1,60 @@
+# Nekketsu Koukou Dodgeball-bu (Japan) - recorded playthrough.
+#
+# Written by `nes_game --record-input` from a windowed session. One
+# "<frame> <BUTTONS>" line per state change, absolute state, "-" is
+# release -- the same schedule format `--input` replays, where frame 0
+# is the first post-power frame. It records exactly the bytes the guest
+# read each frame, so the replay takes the same path.
+#
+# REPLAY IT (the last line of this file has the frame count for
+# --frames; --ram-init zeros is REQUIRED, not a default):
+#
+#     ./build-jp/nes_game "roms/Nekketsu Koukou Dodgeball-bu (Japan).nes" \
+#         --frames <N> --input tas/vectors/sdb_jpstage_normal.input --ram-init zeros
+#
+# The game is random, so a replay without --ram-init zeros diverges and
+# this vector will not reproduce.
+#
+# MEASURED 2026-10-13: a headless replay of such a vector is NOT faithful
+# to the windowed recording it came from. Two windowed runs of one
+# schedule are byte-identical to each other, but a headless replay of the
+# recorded vector diverges from both at frame 4 and ends up on different
+# game state (2666 vs 2121 off-edge captures, 32200 vs 15504 margin
+# sprites drawn). It is not the input -- the recorded frames are the frames
+# the schedule fired on, and the divergence starts four frames before the
+# first press -- so the window and the headless host are simply not running
+# the same machine yet. That is an open engine question.
+#
+# Until it is settled, analyse the recording where it was made: its SDB_TRACE
+# log is the ground truth for what was on screen.
+60 A
+68 -
+84 START
+90 -
+215 A
+222 -
+237 START
+242 -
+# 493 frames, 8 input steps
+#
+# --- replay (what this capture was) ---
+#   mods on: remove-character-flicker, widescreen
+#
+#   cd "/home/alex/Documents/Super Dodgeball Recomp" && SDB_TRACE=1 ./build-jp/nes_game "roms/Nekketsu Koukou Dodgeball-bu (Japan).nes" \#       --frames 493 --input tas/vectors/sdb_jpstage_normal.input --ram-init zeros \
+#       --mods-root build-jp/mods --widescreen 16:9--diorama 0 --cheat 043B:00;0403:00;03CB:00 \
+#       --present-out tmp/jp_replay/ --present-every 1
+#
+# MEASURED 2026-10-13, and do not assume it: this replay is NOT byte-faithful to
+# the windowed capture it came from. Two windowed runs of the same schedule are
+# byte-identical to each other (same vector, same trace), but a headless replay of
+# that vector diverges from both at frame 4 -- scroll 32 vs 256, 496 matches on
+# 0-3 -- and ends up on a different game state (2666 vs 2121 off-edge captures,
+# 32200 vs 15504 margin sprites drawn, 769 vs 752 frames composed). The input is
+# not the cause: the recorded frames are the exact frames the virtual schedule
+# fired on, and the divergence starts four frames before the first press.
+# So the window and the headless host are not running the same machine; that is
+# an open engine question, not something this file can fix.
+#
+# Until that is settled, ANALYSE THE CAPTURE IN PLACE: trace.log is the ground
+# truth for what was on screen, w_*.png is what it looked like, and
+# tools/widescreen/margin_track.py audits trace.log directly.

@@ -59,6 +59,28 @@ any other audio library, and no third-party audio source is vendored or
 redistributed. The technique is commonly called band-limited step synthesis;
 the implementation here is independent.
 
+**Game-UI overlay hook (patch 004)** is original code written for this project.
+It adds two optional `CycHostExtras` callbacks with guarded call sites in the
+engine's own ImGui pipeline and touches nothing else; the callbacks default to
+NULL, so no other game is affected, and no third-party source is copied.
+
+**The launcher's Language row (patch 005)** is original code written for this
+project. It carries one settings field, one config key and a `setenv` hand-off;
+the row itself is recomp-ui's own (MIT) Language row, which draws only for a
+game that declares a language list, so no launcher code is copied here and no
+game that does not localize is affected.
+
+**The runtime Japanese→English translation (`src/sdb_text.c`,
+`text/sdb_text_jp_en.txt`, `tools/text/`)** is original work, and it is the only
+English text of the Japanese cartridge that exists — there is no English release of
+Nekketsu Koukou Dodgeball-bu. The Latin glyphs
+in the font are hand-drawn for this project and ship here as bit patterns; the
+kana map and the sidecar's entries are derived from the cartridge at build time
+and carried as lengths and CRC-32s, never as the cartridge's text; the English
+strings are written for this project. No cartridge text, tile bytes or CHR
+bytes are committed in any form. It is in progress; the untranslated screens are
+listed in `docs/plan.md` item 27.
+
 **Engine changes this project contributed.** Five upstream pull requests in
 `mstan/nesrecomp` came from this project. All of them live in
 `external/nesrecomp` and carry that repository's license and attribution — the

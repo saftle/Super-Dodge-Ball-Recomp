@@ -112,6 +112,7 @@ nesrecomp_add_cycle_game(nes_game
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_cheats.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_demo.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_demo_ui.cpp"
+               "${CMAKE_CURRENT_LIST_DIR}/src/sdb_text.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_diorama.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_display.c"
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_crt_filter.c"
@@ -167,7 +168,11 @@ if(NOT NESRECOMP_EXE_NAME STREQUAL "nes_game")
 endif()
 
 # The mod catalog lives beside the executable. Preload the shipped packages so
-# the feature is present (and default-on) on a fresh build.
+# the feature is present (and default-on) on a fresh build. `text/` rides along
+# for the same reason: it is the English sidecar the Japanese build's font patch
+# substitutes from, and a build tree without it applies the font and leaves
+# every string Japanese -- a working game with no translation, which is the one
+# failure that does not look like a failure.
 #
 # The destination is cleared first: copy_directory merges, so a package that
 # was RENAMED or removed would leave its old directory behind in the build
@@ -178,11 +183,14 @@ add_custom_command(TARGET nes_game POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E rm -rf
         "$<TARGET_FILE_DIR:nes_game>/mods"
         "$<TARGET_FILE_DIR:nes_game>/cheats"
+        "$<TARGET_FILE_DIR:nes_game>/text"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
         "${CMAKE_CURRENT_LIST_DIR}/mods" "$<TARGET_FILE_DIR:nes_game>/mods"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
         "${CMAKE_CURRENT_LIST_DIR}/cheats" "$<TARGET_FILE_DIR:nes_game>/cheats"
-    COMMENT "Preloading mod packages and cheats beside nes_game")
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_LIST_DIR}/text" "$<TARGET_FILE_DIR:nes_game>/text"
+    COMMENT "Preloading mod packages, cheats and text beside nes_game")
 
 # The launcher copies the hero art into the staged assets in a POST_BUILD
 # step, so a changed box art would otherwise never reach the build: the
@@ -191,3 +199,11 @@ add_custom_command(TARGET nes_game POST_BUILD
 if(NESRECOMP_BOXART)
     set_property(TARGET nes_game APPEND PROPERTY LINK_DEPENDS "${NESRECOMP_BOXART}")
 endif()
+
+# The sidecar needs the same treatment, and for a sharper reason: it is
+# GENERATED (tools/text/mk_sidecar.py), so it changes without a single C source
+# changing. Without this the POST_BUILD copy never re-runs and the executable
+# keeps the sidecar it was last linked with -- a translation that is silently
+# one revision old, which reads exactly like "the change did nothing".
+set_property(TARGET nes_game APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/text/sdb_text_jp_en.txt")

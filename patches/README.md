@@ -21,7 +21,7 @@ Rules:
 
 ## Active patches
 
-Four. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
+Five. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
 **strict no-ops for every other profile**: a zero-initialized profile behaves
 exactly as it did before, because each new field is an *opt-in* and never an
 opt-out. (That is the whole discipline: a new flag must default to the old
@@ -37,6 +37,12 @@ that does not ask for the new mode produces byte-identical PCM.
 **004 is the game-UI overlay hook** and follows the same rule: both new
 callbacks default to NULL/0, so a game that does not set them behaves exactly
 as before — the render guard and the menu/nav checks all short-circuit on NULL.
+
+**005 is the launcher's language row** and follows the same rule: the new
+`CycSettings.language_index` defaults to 0 and the launcher declares no
+language list unless the game asks for one, so a game that does not set
+`gi.language_labels`/`gi.num_languages` draws no Language row and writes no
+new config key.
 
 ### 001-voxel-screen-sprite-shadows-toggle
 
@@ -145,7 +151,7 @@ batches the output clock needs the same treatment, and the gate that sees it is
 and stopped applying cleanly long before that; `setup.sh` treats a failed
 `git apply --check` as "already applied or conflicts" and **skips silently**, so
 the band-limited audio was not in the tree at all while the build log said
-nothing. Re-rolled against `e8091c8` and verified by applying all four patches,
+nothing. Re-rolled against `e8091c8` and verified by applying all five patches,
 in order, to a pristine `git archive e8091c8` and diffing the result against the
 working tree (identical). If a patch ever needs a 3-way merge again, re-roll it
 — do not leave the set depending on `git apply --3way`.
@@ -191,6 +197,30 @@ control flow for any other row.
 host's ImGui pipeline: one opt-in callback pair, three guarded call sites.
 The `run_action` close-on-open mirrors the existing `cyc.states` /
 `cyc.rewind` pattern (line 368-371 of `cyc_ui_menu.c`).
+
+### 005-launcher-language
+
+**What.** One field on `CycSettings` — `language_index` — a `[Display] Language`
+key in `config.ini` (load and save), the transfer of that field to and from
+`RecompLauncherCSettings` in `cyc_ui_launcher.c`, a two-entry language list
+(`Japanese`, `English`) declared on the launcher's game info, and one
+`setenv("SDB_LANGUAGE", …)` after the launcher closes so the game can read the
+player's choice without a new host option.
+
+**Why.** recomp-ui already draws a Language row, persists `language_index` in
+`RecompLauncherCSettings` and cycles it with `launcher_model_cycle_language()`
+— but it draws nothing when `GameInfo.num_languages` is 0, and the cycle host
+had no settings field to carry the choice in or out. Every game project that
+localizes would otherwise have to patch the same four places.
+
+**Blast radius.** `language_index` defaults to 0 and is only transferred when
+the launcher runs. `gi.num_languages` is 0 unless a game sets it, so the row
+does not appear and `[Display] Language` is written as `0` — a value no other
+key or code path reads. A game that does not localize is byte-identical.
+
+**Heading for upstream.** A generic localization carrier for the cycle host's
+launcher: one settings field, one config key, one `setenv` hand-off. The
+launcher side already exists in recomp-ui and is not touched by this patch.
 
 ## Example commit messages (if upstreamed)
 

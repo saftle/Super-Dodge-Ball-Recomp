@@ -886,11 +886,13 @@ annotations from there).
 ## 10. NESRecomp Submodule Status
 
 **Tracks `mstan/nesrecomp` `origin/master` (currently `e8091c8`), pinned.** The
-checked-out tree is **dirty by design**: `setup.sh` applies the four active
+checked-out tree is **dirty by design**: `setup.sh` applies the five active
 patches after checkout — `001-voxel-screen-sprite-shadows-toggle`,
 `002-voxel-screen-keep-sprite-pixels` (both opt-in profile fields for the
 diorama), `003-band-limited-audio` (an opt-in synthesis mode, legacy default;
-§37) and `004-game-ui-overlay` (the demo system's replay browser). The three it
+§37), `004-game-ui-overlay` (the demo system's replay browser) and
+`005-launcher-language` (the launcher's `Language` row for the Japanese build's
+English mode; §42). The three it
 used to carry — 006 PPU-overclock MMC1, 007 window VSync, 008
 ROM read substitution — all landed upstream (PRs #66, #67, #69; see
 `patches/README.md` for what upstream changed while taking them); archived
@@ -918,7 +920,7 @@ backend this project plays on. The full attribution is in `NOTICE.md`.
 
 ## 11. Current Project Build State
 
-- **nesrecomp submodule**: `mstan/nesrecomp` `e8091c8` (origin/master), pinned; the working tree carries the four active patches (`patches/001`–`004`) and nothing else — see §10, §37
+- **nesrecomp submodule**: `mstan/nesrecomp` `e8091c8` (origin/master), pinned; the working tree carries the five active patches (`patches/001`–`005`) and nothing else — see §10, §37
 - **Game project**: repo-root `CMakeLists.txt` (adds `CXX`/`MODS`/`GAME_ID`/`HOST_EXTRAS`); builds `build-cycle/nes_game`
 - **Generated C code**: `build-cycle/cycle-nes_game/<rev>/generated/game_cyc*.c`, gitignored, one revision dir per ROM/config revision
 - **Builds**: `build-cycle/` only (the legacy `build/` and `build-diag/` are gone with the legacy runner)
@@ -4700,6 +4702,56 @@ Discovered from a RAM tap of a recorded stage win, and the database's three
   they took hits. Consistent with energy, and consistent with the database's
   claim that `0` means defeated.
 
+### The Japanese cartridge: same layout, same addresses
+
+The callback that came out of this was "the P2 codes work, now give me the same
+thing for the Japanese cartridge". They are **the same three addresses**, and
+that is now established from the code rather than from the two cartridges
+looking similar:
+
+- **The game names them itself.** On the JP ROM the routine at `$AE58` loads
+  `$0323`, `$0393`, `$0403`, `$035B`, `$03CB`, `$043B` into the six bar slots
+  (`$4D`–`$52`) and hands them to the bar walker at `$AD6B`. That is the
+  opposing team's member energies, read out of this cartridge.
+- **One array, twelve slots.** Pinning it from the low end gives
+  `$0323 + n·$38`, `n = 0…11`, so the "six members a side, P1 at `$058B`, P2 at
+  `$043B`" above is the same array counted from the high end; `$058B − $043B`
+  is `6·$38`. The energy field is **offset +4** in the struct.
+- **The struct is the live value, not a display copy** — which is what makes a
+  freeze on it worth anything. The object update copies a member's struct into
+  the zero-page shadow at `$0015` (`LDA ($4D),Y` / `STA $0015,Y`, at `$BE60`),
+  runs the handler, and writes the shadow back (`LDA $0015,Y` / `STA ($4D),Y`,
+  at `$C157`). The reflection is `$0019` in the shadow. Three members are
+  refreshed per frame, so each of the six is rewritten about every **six**
+  frames — which is why a freeze applied at frame end holds: it wins the six
+  frames in between.
+
+Measured on the JP build, `sdb_idle` with `--ram-init zeros`, one address
+frozen at a time, bar ink per 8×8 box at frame 500:
+
+| frozen | left bars | right bars |
+|---|---|---|
+| nothing | 70 / 69 / 63 | 63 / 67 / 56 |
+| `$058B` / `$0553` / `$051B` | 0 / 0 / 0 | unchanged |
+| `$043B` / `$0403` / `$03CB` | unchanged | 0 / 0 / 0 |
+
+The left trio is a proved one-hit kill on this cartridge (a hit at frame 912 is
+fatal with all three held at 0). The right trio is the same field in the same
+array on the same update path, so it behaves the same way — and the Japanese
+cheat database `cheatcodes.web.fc2.com` lists 敵1人目/2人目/3人目 体力 at exactly
+these three, independently. `cheats/Nekketsu Koukou Dodgeball-bu (Japan).cht`
+now carries them, all disabled like every other entry.
+
+**What could not be shown, and matters for anyone gating this later: no
+scripted vector lands a hit on the opposing team.** Over 15,000 frames of the
+USA TAS replayed on the JP build the enemy trio sat at its starting
+`24 1C 18` while the player's trio went `28 1C 1C → 1F 13 16`; `sdb_idle`,
+`sdb_throw` and five hand-built press/jump/catch variants did the same over
+3,000–6,000 frames each, with the player's side taking every hit. The CPU
+catches what the AI teammates throw, so the enemy is only ever hit by a human
+hand on the pad. A gate for these codes therefore has to be the **bar ink**
+above, not a replay.
+
 **Two stage counters, both stepping per stage:** `$007A` and `$018A`, each
 `$00 → $01 → $02`. Forcing them is *not* a stage skip — freezing `$007A` at `$02`
 leaves the course alone and only swaps the roster the HUD reads (it shows
@@ -6239,3 +6291,397 @@ No health, lives or score codes exist for the JP cartridge in any public
 database; the USA file's thirteen RAM addresses are deliberately not carried
 over.
 
+
+## 42. Runtime translation: the font, the strings, and the HUD's RAM buffer
+
+The English-selection feature (`src/sdb_text.c`) changes the game's text
+without a rebuild. There are exactly four places to reach it, and the
+roster frames out which one reaches what — the plan varies per population.
+
+**The font and the kana map.** CHR bank 0 is the text bank. Its kana run
+runs `C5=あ … F2=ん`, then `F3=っ F4=ゃ F5=ゅ F6=ょ` (the small
+kana), `F7` is two small dots, `F8` a small circle, `F9` two white
+vertical bars (a bracket), `FA` a white "C"-ish shape, `FB` a "C",
+`FC` a colon (two dots), `FD` a white 1, `FE` a white 2, and `FF` is
+mostly blank with two grey pixels. `C0–C4` are graphics, not text. This
+map is OURS (measured by rendering the cartridge's own bank-0 tiles to an
+image and reading the glyphs off); no tile bytes moved into the tree.
+
+**Population sizes, reads-visible only.** A `--frame-log`-read context
+over `sdb_sweep` carries per-frame kana text at these counts: round 1,
+85; round 2, 21; round 3, 9. Per-team, 12 (all SPRITE — sprite-only).
+Dialogue from an OAM scan, 24. Scoreboard, 18. Menus, 91. Round-end,
+8 (frame 0 only). Round 3 reads blind by design: its own read drops the
+last frames. Round-end is frame 0 only because its entries live outside
+every other frame.
+
+**Which path reaches which string.**
+
+1. **`cyc_mod_apply_cart_data_payload()` refuses the strings.** The font
+   patch through it is clean (CHR is past the PRG code map). The roster
+   strings are not: the bytes that name players — `$11C3A` くしお,
+   `$11C3F` ひろし, `$11C44` こびし, `$11C49` こびしゃ, `$11C4E`
+   くしお, `$11C53` こびしゃ — sit in **221 code bytes in the
+   `$11C00–$11D00` window** and the payload check refuses any byte the
+   map folds to code. Rule: read the frame log, not the sidecar
+   offset layout, before reaching for the payload.
+
+2. **`cyc_mod_set_prg_read_override()` reaches strings the code map
+   folds.** Its hook wraps `hw_bus_read()` and `hw_read_rom()` and covers
+   reads the recompiler folds to constants. That is upstream's PR #69
+   substitution contract: `hw_bus_read()` covers the runtime-derived
+   addresses, `hw_read_rom()` the folded ones, so a string the ROM read
+   shows through both sites works on mapper-1 cartridges and on
+   owner-verified whole-ROM payloads. The substitution is **bank-safe**
+   at the mapped `$8000-$BFFF` window and only that window: it matches
+   the mapped offset AND the original byte, so a bank switch cannot
+   apply the code to a different bank's same address.
+
+3. **The PPU write hook (`cyc_mod_set_ppu_write_hook`) can only observe.**
+   Storage `hw_ppu.c:51-52`, call sites `2030-2031` for `$2006` and
+   `2039-2040` for `$2007`, `!hw_isolated`-gated: the value is passed to
+   the observer but not returned, so translation here means rewriting
+   CIRAM *after* the game's own write — which forces the
+   `cyc_mod_ciram_upload` timing problem below. Within the frame this is
+   wrong whenever a game site re-writes a text element later; uploading
+   at **frame_end** survives only where the game does not repaint. That
+   split is exactly what the captures showed (frame 100, the team-select
+   screen, carried nothing; frame 300, the match HUD, was visible on
+   every sprite row: same glyph work two screens apart).
+
+4. **`cyc_mod_ciram_upload()` is a good primitive but not safe to own.**
+   `cyc_mod.c:228` — refuses inside isolated scopes (`s_open`), requires
+   `cyc_ppu_ciram()`. The rendering side reads `ppu.ciram` directly, so
+   an upload reaches the renderer even before `ppu_state_reloaded()`, but
+   every game write lands on top of it.
+
+**The SIGSEGV that ended the PPU-hook route.** `sdb_text_frame_end`
+called `cyc_ppu_ciram` — declared in `cyc_core.h`, not in the
+`cyc_mod.h`/`cyc_recomp.h` pair the file included. Implicitly declared as
+returning `int`, so the 64-bit `uint8_t*` was truncated to 32 bits and
+the run crashed at `sdb_text_frame_end+224` reading `0xffffffda`-derived
+addresses. gdb: `rbx=0x55e2fbb0` (the truncated low 32 bits of a real
+pointer), `rax=0xffffffda`. The fix was one include; after that the run
+is stable to exit 0 (401 presented frames over 400), the frame log via
+`--frame-log --frame-log-frames 0:1199` writes real CYCFRAME-v2
+snapshots (34,625,612 bytes over 400 frames, not 0-byte files), and the
+English build runs clean against headless stock-JP.
+
+**Strings are placed by rewriting CIRAM at the positions the Japanese
+occupied, and the names do render — the slot claim was wrong.** The
+rewrite writes each English name into the same nametable cells the kana
+run used (`row*32 + col`), so `MASAHIKO` (8 letters) lands at row 18,
+columns 2-9 and is fully visible on screen; the constraint is not "cannot
+place", it is that the English extends past the kana run's columns into
+whatever the row holds next, which is why the longer names overran (the
+`MASAHIKO`/`IKO` overlap at frame 360). A substitution at fixed positions
+is what this build does, and it is a layout question — how far the
+English runs before it collides with the health bar, the score, or the
+next name — not a hard "5 tiles max". ROM hacks have been solving the
+same problem for decades with variable-width fonts and re-laid-out
+text boxes; this project's approach is the simple fixed-position
+substitution, and where the English fits it renders cleanly, where it
+does not it overruns. The names sit at PRG offsets `$11C3A`, `$11C3F`,
+`$11C44`, `$11C49`, `$11C4E`, `$11C53` (team A) and `$11C58`…`$11C71`
+(team B) — **5-byte strides** in the ROM table, which is the kana run
+length, not a tile budget.
+
+### 42.1 The match HUD is a RAM buffer copied to the nametable, so a CIRAM write alone loses the race
+
+**The engine composes a frame's picture and only then runs `extras->frame_end`**
+(`cyc_session_frame_end()` calls `cyc_render_frame_done()` first). Anything
+written to CIRAM there survives until the game's next vblank write, which lands
+on top of it before the *next* frame is drawn. Most screens are drawn once from
+ROM and never touched again, so the CIRAM write is the whole story for them. The
+match HUD is not.
+
+**The game holds the whole HUD row in a CPU RAM buffer and copies it back every
+four or five frames.** The buffer sits in the stack page, one 36-byte entry per
+team row: a marker at `$010A` (`$FD` = the ball carrier, `$FB` = the captain),
+the name at `$010B`, a `$00` terminator, then the health bar (`$F9` × 5, `$FA`
+last). The six names are at `$010B` KUNIO, `$0119` RIKI, `$012B` HIRO, `$0139`
+TOORU, `$014B` KOSHI, `$0159` AKIRA. The text bytes are written **once** (frame
+354 of the played session below) and then only copied; only `$0100/$0103/$0106/
+$0107` change per frame, and the markers change when the ball changes hands.
+
+**What that looks like on screen is a flicker between two kinds of wrong.** The
+copy puts the Japanese run back, and because the English runs longer than the
+Japanese field it also drops the English's last character. Measured on a played
+16:9 session (603 frames, `--present-every 1`), counting the frames each name
+was pixel-exact English: **KUNIO 188/240, TOORU 188/240, KOSHI 189/240, AKIRA
+189/240, RIKI 240/240, HIRO 240/240**. The two that are clean are the two whose
+English is no longer than the Japanese run, so they have no tail cell to lose.
+
+**The zero-code proof that the buffer is the cause.** Freezing the name field
+with a cheat — `--cheat "010B:DA;010C:E4;010D:DD;010E:D8;010F:DE"` writes
+"KUNIO" into the game's own copy every frame — takes KUNIO from 188/240 to
+**240/240**. Nothing else changed: same binary, same vector, same mods.
+
+**So the substitution has two halves, and the sidecar says which lines need
+both.** A line may carry `@<ram>`:
+
+    NT <nt> <row> <col> [@<ram>] = <len>:<crc32> | <English>
+
+and the frame-end hook then writes the English into the game's own copy as well
+as into CIRAM. Each line carries the **length and CRC-32 of the run the game
+wrote**, not the tiles: the repository holds the number, not the cartridge's
+text, and the CIRAM gate hashes the cells and compares, which is the same
+every-cell test with none of the bytes in the tree. The poke is gated twice, and both gates are needed: CIRAM must
+still hold the Japanese run (otherwise the game has not redrawn the row and the
+buffer already says English), and the buffer must still hold it (otherwise the
+row has been re-used and poking would put a stale name on it). `@` is emitted by
+`tools/text/mk_sidecar.py` only when the run is found in RAM **exactly once** and
+is preceded by a non-glyph byte — the buffer entry is `[marker][run][0]`, so that
+is the structural test that separates a text buffer from a coincidental match.
+Measured: **the six HUD names are the only runs in the whole cartridge that have
+one**. The mode-select, difficulty, stage-card and roster runs appear nowhere in
+RAM, which is what "drawn once from ROM" means operationally.
+
+**Gates.** Windowed replay of the played vector: all six names **240/240**;
+KOSHI and AKIRA 239/240, the single miss on frame 360 — the match's first frame,
+before the game has drawn those rows. Guest untouched: **cycle counts identical
+on all 603 frames**, OAM, palette and audio identical, CPU RAM differing at
+**exactly 28 bytes** (the six name fields) and CIRAM at exactly the declared
+cells, **0 cells outside them**. The CHR font patch's own effect outside the
+declared cells is **36 pixels on one frame** (f=355) — so in that capture every
+kana on screen is inside a declared run.
+
+**A consequence worth stating, because it is the design's cost:** the font patch
+replaces the kana glyphs wherever they are used, so any kana the sidecar does not
+cover renders as a Latin letter. The Japanese cartridge has no spare 41-tile
+blank run to put a second alphabet in (the largest blank run in its CHR is 19
+tiles), so coverage is what makes the picture clean, not the font.
+
+**Blind spots the frame log does not carry.** Round-3 reads blind by
+design (the capture drops the last frames past it). Round-end's 8 entries
+survive only at frame 0. And the package manager (`nes_mod_runtime_*`)
+refuses per-hook installs whenever a **RAM read policy hook** is already
+installed — the unrestricted way to hand a per-string get in at
+`mod_runtime.cpp:1435` is to lift the shared pointer handling up one level
+from the free function's own form, and to coordinate with the cheat
+engine's `cyc_cpu_ram_read_policy` (also a policy hook of the same type,
+`cpu6502.c:9` with its only call site `cpu6502.h:56` in the true operand
+path). The contract `cyc_cpu_ram_read_policy` enforces is what
+`cpu_ram_read_value` mirrors: only the instruction's own RAM data
+operand may change; instruction fetches, dummy reads, RMW and I/O are
+untouched — **an instruction-scope constraint, not a RAM-value one.**
+None of `content_test.c`'s stages registers it (its registration path
+runs the free function), and the only other user is
+`tests/native_interval_probe.c:255`.
+
+### 42.2 The opponent screens: stage cards, the VS line, the rosters, and the opponent HUD
+
+The player's own screens were the first population; the opponent's are four more,
+and they are the same mechanism with a different hazard each. Every entry in
+`text/sdb_text_jp_en.txt` is still one nametable substitution; what changed is
+the **match test** and the **font metric**, and both were wrong in a way that
+only these screens could show.
+
+**The seven opponents, and where each name appears.** Stage card row 14, the
+team-select VS line row 9, six roster rows (14-19) at column 18, and three
+match-HUD rows (2-4) at column 17. The column *moves with the name's length*
+on the card and the VS line, because the game centres those: five cells for
+ENGLAND, seven for ICELAND. The roster and the HUD are fixed columns.
+
+**A run is matched strictly on the Japanese side, and from its first cell on the
+English side.** Both halves of that cost a real bug, and both are the same
+coincidence: **tile `0xD0` is both the letter `A` and the kana し**, because the
+font patch writes Latin over the kana run rather than into a blank one.
+
+1. **Loose matching on the Japanese run wrote JAMES over the India card.** The
+   original test accepted a cell if it matched *either* the Japanese run *or*
+   the English, blank tolerated anywhere, one hit enough. `INDIA`'s final `A`
+   is tile `0xD0`; the England roster's じえむす starts with し, which is also
+   `0xD0`. So the India entry found one hit in the England roster's cells and
+   five blanks, decided it still belonged, and wrote its English there —
+   measured on the India stage card at frame 3481, which read `··INDIJAM`
+   instead of `··INDIA`. The Japanese side is now **strict, every cell
+   including blanks**.
+2. **Loose matching on the English side wrote "INDI" onto the England roster.**
+   The mirror image, same tile: the India entry's tail `A` matched the し that
+   starts じえむす, so it wrote from its first cell over the England roster's
+   blank column — measured at frame 1844, `r14c12` read `··INDIJAMES·`. A run
+   starts where it starts, so **the English must match from cell 0**; blank is
+   tolerated only *after* the run has started. The tolerance exists because the
+   game rewrites its own padding cells (it clears the blank column before the
+   difficulty list every frame, which punched a hole in `NORMAL` and then never
+   re-armed once the test demanded the English be intact).
+
+**The Latin glyphs sit in rows 0-6 and leave row 7 blank, because the game's own
+font does.** The roster stacks its six names on an **8-pixel pitch** and so does
+the match HUD (rows 2, 3, 4), while the menu screens use 16. A glyph that used
+row 7 therefore touched the row below it, and six names read as one merged
+block: measured on the England roster, "KUNIO" ended in exactly the columns
+"HIROSHI" began in and the two joined into a continuous vertical bar. The kana
+the font replaces occupy rows 0-6 with row 7 empty, so matching that metric is
+what makes the substitution sit in the layout rather than on top of it. The
+glyphs are 5 pixels wide (bits 6..2 of the byte) for the same reason.
+
+**The position digits beside the roster names are sprites, and their column is
+fixed.** Measured at frame 1847: six digit sprites at `x=88` (column 11) for the
+left column and `x=216` (column 27) for the right, **on every row, whatever the
+Japanese name's length is** (3-5 kana). So the left name field is columns
+2-10 and the right is 18-26 — nine cells each — and the longest name in either
+field, `MITSUHIRO`, fills its nine exactly and abuts the digit. That is the
+game's own layout, not a choice here.
+
+**The match HUD's field is five cells, and that is a property of the game's
+buffer.** `$010B` (and each of the five others) is followed by the health bar,
+so the row holds five text cells before it; the roster shows the full name and
+the HUD shows the first five letters. The markers at columns 2 and 16 are
+outside the poked field and stay as the game drew them.
+
+**The mirror match is the one case the RAM search cannot resolve.** At frame
+12840 both teams are the player's own, so `KUNIO` exists twice in RAM and the
+generator's "found exactly once" rule declines both. A seventh element on a
+`TRANSLATIONS` entry forces the address instead (`$0119/$0139/$0159` are the
+right column's buffers), because two hits there are not ambiguous — they are the
+answer, and the entry says which column it is.
+
+**Gates, on the 12,860-frame reproduction of a played 16:9 session** (flicker +
+widescreen catalog, the session's three cheats, `--ram-init zeros`):
+
+- **CIRAM: 0 cells outside a declared span, over all 12,860 frames.** Every
+  differing cell between the Japanese and English runs is one the sidecar
+  declares — this is the gate that would catch another collision like the two
+  above.
+- **Picture: 0 pixels outside a declared 8x8 cell, over 1,900 frames**, compared
+  against a run with the font patched and **no** sidecar. The font patch alone is
+  therefore the only picture change outside the strings.
+- **Guest: cycles identical to the digit** (`382974871`), OAM and palette
+  identical on every frame, CPU RAM differing in **29 bytes** — the six five-cell
+  name fields, one cell happening to hold the same byte in both.
+- **Japanese mode is untouched: 300/300 frames byte-identical** (CIRAM, picture
+  and RAM) to the run before this work, and no `text:` line at all.
+- **Widescreen presentation** of the same run: 1855 composed, 1 pillarboxed
+  (frame 0), seam diff 0 px, `margin sprites: 71777 drawn, peak 73, backstop 0`.
+
+### 42.3 The match HUD is every name of every team, in every row
+
+The HUD shows **three of a team's six players**, picked by the random roster and
+in whatever order it picked them, so any name can turn up in any of the three
+rows. Translating the three a match happened to show is therefore not a
+translation but a sample, and a played 33,500-frame capture is what shows the
+cost: England, Iceland, USSR and America each had names that never reached the
+HUD once, and the mirror match had none at all. The table is **6 names x 3 rows x
+10 team columns = 180 entries** — the player's own team plus the nine columns the
+right-hand side can be (the eight opponents and NEKKETSU again for the mirror) —
+against the 30 the seven matches happened to produce.
+
+**The HUD's run is the roster's run, cell for cell.** Measured on the JP capture:
+`$010B` holds `e4 d6 df ef` for MITSUHIRO and roster row 19 column 2 holds those
+same four tiles; `$0119` holds `d0 f7 c8 e5 d1` for JAMES and roster row 14
+column 18 holds those five. The game copies the name out of the same table the
+roster screen draws from. Each HUD entry therefore takes its gate from **the
+roster cell it names** (the `src` element in `tools/text/mk_sidecar.py`) instead
+of repeating a hash, and its run length is measured there.
+
+**That is also what makes the two screens agree, which is the point.** A HUD name
+is written as `roster[:n]` — a **prefix**, never an abbreviation — so the roster
+can only ever show the same name or a longer one. The rule exists because it had
+been broken: the roster said `MICHAEL` and the HUD said `MIKE`. `KOUSHI` in the
+roster against `KOSHI` in the HUD was the same disagreement wearing a different
+shape, and `KOUSHI` is now `KOSHI` on both screens — six letters do not fit a
+five-cell field, and no five-letter prefix of `KOUSHI` is a word.
+
+**The field is five cells, and the two columns' buffers differ.** The left buffer
+holds `name 00 f9 f9 f9` (the bar's tiles follow the name); the right one holds
+`name 00 00 ...`. Both are left-aligned, at columns 3 and 17, so a five-letter
+name ends at column 7 / 21 and the bar begins at 8 / 22. The English is written
+over `max(run, english)` cells like every other entry, so a five-letter name over
+a four-cell run replaces the run's `00` terminator and **not** the first bar tile
+— which is exactly why no HUD name may exceed five characters, and why the
+generator refuses one that does.
+
+**The gate is a simulation of the unit, not an inspection of the picture.**
+`tools/text/check_translation.py JA.bin EN.bin` takes the same input vector run
+twice — once as the Japanese build, once with `--language english` — and
+rebuilds the English CIRAM from the Japanese one by applying the sidecar exactly
+as `sdb_text_frame_end()` does: for each entry in file order, if the Japanese
+cells hash to its `len:crc32`, write its English and zero the rest of the run.
+Anything the English log shows that the simulation does not is a failure, and so
+is a declared write that did not land. CPU RAM is the same test over the `@<ram>`
+buffers; cycles, palette and OAM must be identical. Over the full 33,500-frame
+played vector: **0 CIRAM cells off the simulation**, 991,441 cells written
+(29.6 a frame), 881,010 RAM bytes — all inside a declared buffer, none deferred
+— and identical cycles/palette/OAM. It caught a real mistake on the way in: the
+first version compared the sidecar's ASCII against the nametable's tile indices
+and reported every translated cell as wrong, which is why the tool maps the
+English through the same `0xD0=A` table the unit does.
+
+**Coverage is a separate question, and the played vector answers it.** A cell
+that holds kana in *both* logs is a run the unit never touched — and in rows 2-9
+(the game's text zone) there are none over 33,500 frames: the only survivors are
+the boot screen's power-on CIRAM pattern at frames 0-2 and the title screen's
+logo at frames 80-81, both graphics. Rows 10-29 add only row 25 at the same
+frames. So no Japanese text survives the capture, which is a stronger statement
+than the sidecar's own entries can make.
+
+### 42.4 Coverage is not complete: the Bean Ball and two-player menus, and the difficulty values
+
+The 33,500-frame played vector reaches the story-mode flow, and over that vector
+no Japanese text survives (§42.3). Five recorded short vectors from play sessions
+this month reach the screens it never shows, and they do:
+
+- `tas/vectors/sdb_jpdiff.input` — the stage menu transition that shows the
+  difficulty line (DIFF: EASY layout at frame 264, and the DIFFICULTY wording at
+  frame 501);
+- `tas/vectors/sdb_jpstage_normal.input` / `tas/vectors/sdb_jpstage_hard.input` —
+  the stage cards with the difficulty value ふつう (NORMAL) and むずかしい (HARD);
+- `tas/vectors/sdb_jp_beanball.input` — the Bean Ball menus (the club-activity
+  header, the NEKKETSU KOUKOU stage card, the character-select header and the
+  six player names on both sides);
+- `tas/vectors/sdb_jp_vs2p.input` — the two-player mode menus (the header at
+  row 3, the eight stage names on both sides, and the right-hand column of the
+  mirror match, which is the player's own team).
+
+All five are recorded vectors from windowed sessions, committed so the screens
+stay reproducible. **Headless JA frame-logs of these short menu vectors do
+reproduce the users' screens** (unlike the long match vectors, §33's divergence
+does not bite here), which is what makes them gateable without a person at the
+keyboard.
+
+Measured on the JP build's `--frame-log` of each (the runs use
+`--cheat '043B:00;0403:00;03CB:00'`, the same flags the captures were recorded
+with — a baseline without them is a different machine from frame 858):
+
+- **The stage card's difficulty value does not render in English.** The
+  10-cell entry `NT 0 26 10 = 10:af7ce8f0 | DIFFICULTY: NORMAL` is dead: the
+  5-cell `NT 0 26 10 = 5:91b2f643 | DIFF:` entry runs first in file order and
+  rewrites cols 10–14, so the 10-cell gate can never match again. The values
+  are the same runs the frame-70 layout uses, so their CRCs are already known:
+  EASY `4:5b43c52c`, NORMAL `3:84c13c38`, HARD `6:3768e269`. Per-variant
+  entries at col 17 are all that is missing (EASY already exists at col 17).
+  The label is to become `DIFFICULTY` (user request; the stage menu transition at
+  frame 501 of `tas/vectors/sdb_jpdiff.input`),
+  right-aligned to end at col 14 with the value still starting at col 17.
+- **The Bean Ball screens are entirely untranslated**: the header at row 3
+  (`15:1e094aac`), NEKKETSU KOUKOU at row 7 (`8:98ceafce`), the select header
+  at row 4 (five runs, `4:e4629375` / `4:57b6ca3c` / `1:18b82d07` /
+  `3:ffeeccd3` / `4:4f26d78c`), and the six names at rows 11 / 17 /
+  23 on both sides (all six are the roster's own runs, so their CRCs are the
+  roster CRCs — KUNIO `fe9be1b7`, HIROSHI `26a196e8`, KOSHI `81d7644c`,
+  ICHIROU `25c6212d`, SHINICHI `da4997a8`, MITSUHIRO `c74866c8`).
+- **The two-player menus are entirely untranslated**: the row 3 header (two
+  runs, `5:f9192e33` + `4:7311475e`), the stage names at rows 9–23 on both
+  sides — `9:ea6d6b0a` and `8:98ceafce` at row 7 head each column, then
+  `ff2a9c9b`, `b2afb896`, `ae1ae1d0`, `ad6b8d3d`, `ca616706`, `e3c01f29`,
+  `404f86c6`, `44c2fa74`, the same CRCs the story-mode stage entries already
+  carry — and the right-hand column at rows 14–19 col 18 in the mirror
+  match (the player's own team: the 2P screen shows NEKKETSU on both sides, so
+  those cells hold the *roster's* runs and the mirror-match entries at col 18
+  do not cover them).
+- **The stage cards and select screens in the story flow are covered; only
+  these three menu families are not.** `tools/text/find_untranslated.py` is the
+  coverage instrument: it runs the sidecar's gate over a Japanese
+  `--frame-log` and lists every uncovered group of cells that still holds a
+  kana-range tile, per frame. Over the five vectors the only remaining
+  uncovered runs are these three families plus the title-screen logo art
+  (frames 6–102, rows 9 and 25), which is graphics, not text.
+
+The plan item is `docs/plan.md` 27. None of these entries is written yet —
+writing them needs the same treatment as the others: the run length and CRC-32
+taken from the JP frame-log (never from a capture of English output), the
+English written from the run's first cell, and the full gate
+(`tools/text/check_translation.py`) plus `find_untranslated.py` on the same
+five vectors.

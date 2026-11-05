@@ -70,6 +70,7 @@
 #include "sdb_demo.h"
 #include "sdb_demo_ui.h"
 #include "sdb_cheats.h"
+#include "sdb_text.h"
 #include "sdb_diorama.h"
 #include "sdb_display.h"
 
@@ -3709,6 +3710,7 @@ static void sdb_power_on(void *ctx)
     const char *t = getenv("SDB_TRACE");
     s_trace = t && t[0] == '1';
     sdb_cheats_set_trace(s_trace);
+    sdb_text_set_trace(s_trace);
     sdb_diorama_set_trace(s_trace);
     sdb_display_set_trace(s_trace);
     {
@@ -3735,6 +3737,7 @@ static void sdb_power_on(void *ctx)
      * Then hand the rows to the menu, which is the only reason they exist. */
     sdb_cheats_power_on();
     sdb_demo_power_on();
+    sdb_text_power_on();
     {
         /* Combine the cheats and demo menu items into one array. The host
          * copies menu_items into a 128-entry array once, so the combined array
@@ -3772,6 +3775,7 @@ static void sdb_frame_end(void *ctx)
     (void)ctx;
     sdb_demo_frame_end();
     sdb_cheats_frame_end();
+    sdb_text_frame_end(ctx);
 }
 
 /* ---- mod activation ---- */
@@ -3934,8 +3938,10 @@ bool sdb_rec_start(const char *path)
     }
     s_rec_held[0] = s_rec_held[1] = 0;
     s_rec_steps = 0;
+    const char *game = cyc_native_display_name && *cyc_native_display_name
+                     ? cyc_native_display_name : "the game";
     fprintf(s_rec,
-        "# Super Dodge Ball (USA) - recorded playthrough.\n"
+        "# %s - recorded playthrough.\n"
         "#\n"
         "# Written by `nes_game --record-input` from a windowed session. One\n"
         "# \"<frame> <BUTTONS>\" line per state change, absolute state, \"-\" is\n"
@@ -3946,7 +3952,7 @@ bool sdb_rec_start(const char *path)
         "# REPLAY IT (the last line of this file has the frame count for\n"
         "# --frames; --ram-init zeros is REQUIRED, not a default):\n"
         "#\n"
-        "#     ./build-cycle/nes_game \"roms/Super Dodge Ball (USA).nes\" \\\n"
+        "#     ./build-cycle/nes_game \"<the ROM this binary was built from>\" \\\n"
         "#         --frames <N> --input %s --ram-init zeros\n"
         "#\n"
         "# The game is random, so a replay without --ram-init zeros diverges and\n"
@@ -3963,7 +3969,7 @@ bool sdb_rec_start(const char *path)
         "# the same machine yet. That is an open engine question.\n"
         "#\n"
         "# Until it is settled, analyse the recording where it was made: its SDB_TRACE\n"
-        "# log is the ground truth for what was on screen.\n", path);
+        "# log is the ground truth for what was on screen.\n", game, path);
     return true;
 }
 
@@ -3979,6 +3985,8 @@ static const CycHostOption SDB_OPTIONS[] = {
     { "--upscaler-scale", true, "the upscaler's factor: 2, 3 or 4 (xBR honours it; EPX is 3x only)" },
     { "--margin-sprites", true, "background-only widescreen margins: do NOT draw the players the game culled off-screen (default is to draw them)" },
     { "--record-input", true, "record the live controller to an --input vector as you play, for replaying headless afterwards" },
+    { "--language", true, "game text language: japanese (default, the JP cartridge's own) or english (runtime patch, JP build only)" },
+    { "--no-language", false, "keep the cartridge's own language (stock)" },
     { "--demo-record", true, "record a demo capture to replays/<name>.sdbdemo" },
     { "--demo-play", true, "replay a demo capture from a .sdbdemo file" },
     { "--demo-list", false, "list available demo captures and exit" },
@@ -5912,6 +5920,11 @@ static bool sdb_option(void *ctx, const char *name, const char *value)
         if (rc >= 0) return rc != 0;
     }
     {
+        /* The language/text override is a separate translation unit; -1 means "not ours". */
+        int rc = sdb_text_option(name, value);
+        if (rc >= 0) return rc != 0;
+    }
+    {
         /* Cheats are a separate translation unit; -1 means "not ours". Order
          * matters: an option given on the command line has to beat the launcher's
          * saved selection, and this runs after the mods activate. */
@@ -6015,6 +6028,7 @@ __attribute__((destructor)) static void sdb_report_at_exit(void)
 {
     sdb_ws_report();
     sdb_cheats_report();
+    sdb_text_report();
     sdb_display_report();
     sdb_rec_close();
     sdb_demo_close();
