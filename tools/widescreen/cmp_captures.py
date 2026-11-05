@@ -19,7 +19,7 @@ which is what you want when a change is expected: it says WHERE the change
 is, and a change in one place is a different claim from a change everywhere.
 
 **A windowed capture and a headless replay of the same vector are not the
-same machine** (AGENTS.md), so compare a windowed capture with a windowed
+the two differ by the same vector and frame index — a headless replay of
 capture and a replay with a replay. The two differ by a frame's index as well
 as by the game state, and neither difference is what you are looking for.
 """

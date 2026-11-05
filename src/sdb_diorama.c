@@ -73,7 +73,7 @@ static uint32_t s_top[48 * 1024];
 /* ---- the game profile -------------------------------------------------- */
 
 /* All 64 OAM slots hidden means the machine is painting nothing (the
- * page-clear rule AGENTS.md records: menus, rosters, transitions) -- the
+ * page-clear rule docs/research.md records: menus, rosters, transitions) -- the
  * scene stands down and the frame below it shows through. OAM here is
  * cyc_render_oam(), never $0200. */
 static int sdb_dio_visible(const uint32_t *framebuffer, int stride, void *user)

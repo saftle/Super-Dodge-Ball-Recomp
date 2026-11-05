@@ -12,14 +12,14 @@ rendered frame with the host's own `screenshot ... layer=ui` path, which is a
 read-back of what the window presents rather than the machine's native picture.
 
 That last part is the point. `--screenshot` captures the machine's 256x240 and
-never sees the menu (AGENTS.md: mod/UI work needs --present-out or the window).
+never sees the menu (docs/verification.md: mod/UI work needs --present-out or the window).
 `layer=ui` is the other path.
 
 **The menu pauses the game** (`cyc_sdl.c`: a frame only runs while the menu is
 closed), so nothing advances underneath it: a toggle lands on the first frame
 after the menu closes, and no guest frame separates a reset callback from the
 plugin that runs after it. This docstring said the opposite for a while and that
-cost a run — see AGENTS.md, "Reproducing a mod toggle mid-game".
+cost a run — see docs/verification.md, "Reproducing a mod toggle mid-game".
 
 USAGE
     ui_shot.py --port 9099 --out tmp/ui/menu.png --do 'open' --do 'nav:down:3' --do 'shot'

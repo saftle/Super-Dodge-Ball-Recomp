@@ -467,7 +467,7 @@ done
 python3 tools/widescreen/native_cols.py tmp/nc/on tmp/nc/off tmp/nc/1.log
 ```
 
-**Why it exists: the gate it replaces could not pass.** AGENTS.md asked whether
+**Why it exists: the gate it replaces could not pass.** docs/verification.md asked whether
 the machine's 256 columns "differ by 0 pixels on every frame". On the committed
 build, 400 frames of `sdb_sweep` at 16:9 with the reveal on:
 
@@ -511,7 +511,7 @@ clean pass over zero frames is the failure this project keeps paying for, so
 read the frame count in the output.
 
 **Compare a windowed capture with a windowed capture.** A headless replay of
-the same vector is a different machine (AGENTS.md), so the two differ by the
+the same vector is a different machine (docs/known-issues.md), so the two differ by the
 game state as well as by the frame index, and neither difference is what you
 are looking for.
 
@@ -559,7 +559,7 @@ order, 2 nothing checked.
 Every toggle in the menu runs a **full activation pass** — all reset callbacks,
 then all committed plugins — so toggling the upscaler re-runs the widescreen
 callbacks, and anything `sdb_ws_disable` destroys is destroyed by a feature
-nobody touched (AGENTS.md, "Reproducing a mod toggle mid-game"). The menu exists
+nobody touched (docs/verification.md, "Reproducing a mod toggle mid-game"). The menu exists
 only in the windowed host, it pauses the game, and the only scriptable door into
 it is the host's TCP `menu` command, which navigates by KEY and not by name — so
 this tool takes row **counts** and leaves the eye on a screenshot to confirm the

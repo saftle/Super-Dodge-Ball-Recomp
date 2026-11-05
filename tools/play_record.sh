@@ -31,8 +31,8 @@
 # ------------------------------------------------
 # This game is random, and a vector does not carry a run -- it carries the
 # INPUTS to one. A headless replay of a recorded windowed vector is a different
-# machine from frame 4 (AGENTS.md, "Windowed and headless run different guest
-# state"), and AGENTS.md's own verdict on the old plan is the reason this is
+# machine from frame 4 (docs/known-issues.md, "Windowed capture vs headless replay"),
+# state"), and docs/known-issues.md on the old plan is the reason this is
 # worth building: a replay comparison "reported 0 differing pixels over 1263
 # frames" on a build that visibly doubled a running player. A green replay is
 # not weak evidence here, it is evidence of nothing.
@@ -134,7 +134,7 @@
 #   SDB_VECTOR     replay a recorded `--input` schedule through the WINDOW
 #                  instead of waiting for a human (default: off, play it
 #                  yourself). The window is where a capture has to be made
-#                  (AGENTS.md: a headless replay is a different machine), so an
+#                  (docs/known-issues.md: a headless replay is a different machine), so an
 #                  unattended capture has to be a WINDOWED one -- and this is
 #                  also how the anchor is checked without a person in the loop.
 #

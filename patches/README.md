@@ -380,7 +380,7 @@ asking whether the cheat changed anything.
    merge that "looks like" our patch can carry a fix ours lacked — 008's
    `cpu6502.h` hunk is the example, and it was the one that mattered.
 4. Re-run the gates the patch was written for, on the upstream build.
-5. Update the references in `AGENTS.md` and `docs/research.md`.
+5. Update the references in the docs (AGENTS.md and docs/).
 
 ### A patch for the engine that is not carried here
 

@@ -6,7 +6,7 @@ WHY THIS EXISTS
 `tools/play_record.sh` records what the guest read, so a played run can be
 replayed. The vector alone is not enough, because Super Dodge Ball is a random
 game: the machine's divergence between a windowed run and a headless replay of
-the same vector starts at frame 4 (AGENTS.md, "Windowed and headless run
+the same vector starts at frame 4 (docs/known-issues.md, "Windowed capture vs headless replay"),
 different guest state"), so by the time you reach the artifact the two are
 different runs that happen to share an input log. Replaying such a run measures
 the wrong thing, and it reports success while doing so.

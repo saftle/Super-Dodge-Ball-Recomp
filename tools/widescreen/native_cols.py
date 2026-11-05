@@ -7,7 +7,7 @@ Compares two `--present-out` runs of the same schedule — margin sprites on, an
 
 THE GATE AS WRITTEN CANNOT PASS, AND THE REASON IS WORTH KEEPING
 
-AGENTS.md says the machine's 256 columns "must differ by 0 pixels on every
+docs/verification.md says the machine's 256 columns "must differ by 0 pixels on every
 frame". Measured on the committed build, at 16:9 with the reveal on, they do not,
 and never did:
 
@@ -25,7 +25,7 @@ compare those numbers — that is what makes it a gate rather than a measurement
 THE INDEX IS AMBIGUOUS AND IS NOT PAPERED OVER
 
 `--present-out` writes capture file N for host frame N+1, so a frame's block can
-sit at x0[N-1] or x0[N] (AGENTS.md, "The anchor record with f = N belongs to
+sit at x0[N-1] or x0[N] (docs/verification.md ("Verifying the camera anchor") — "The anchor record with f = N belongs to
 presented file N-1"). Pairing it wrong makes a camera-stepping frame read as a
 placement error. Rather than pick one and be right by luck, the window used is
 the union of both candidates, and a frame is only reported as clean if it is

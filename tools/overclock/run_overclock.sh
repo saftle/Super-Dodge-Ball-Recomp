@@ -11,7 +11,7 @@
 # per frame" measurement that shows PPU overclocking speeds this game up.
 #
 # Three harness traps, each of which silently produces "no difference"
-# (see AGENTS.md "MesenCE headless settings"):
+# (see docs/verification.md, 'MesenCE testrunner'):
 #  1. MesenCE reads settings.json from the directory its binary sits in, NOT
 #     $HOME. Isolating HOME does nothing -- you get the real user config.
 #  2. xvfb-run execs via `sh -c` and word-splits a program path containing

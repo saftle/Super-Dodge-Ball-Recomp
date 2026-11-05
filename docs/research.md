@@ -159,7 +159,7 @@ share over a 3000-frame match went from ~55% to **99.8%**, and the guest could n
 the `--frame-log` over four vectors is byte-identical between the two builds (381,900,012
 bytes each) with the cycle count identical to the digit, and with the three mods enabled
 both report the same 107,417 hook callbacks and 157 handled. It costs no measurable
-speed. See the summary in §19 and AGENTS.md's Model Notes.
+speed. See the summary in §19 and docs/known-issues.md, "Model notes".
 
 **Gotcha, cost one build:** `$E35F-$E36C` is `LDA $49 / BPL +5 / LDA #$00 / STA $067D,X` then
 `BEQ +5 / LDA #$FF / STA $067D,X`. So `$49` zero leaves `$48` alone and any other positive
@@ -3159,7 +3159,7 @@ in that direction. Every configuration axis available was ruled out:
 `off-edge` reproducing **exactly** on both vectors (3951 and 3237, both still
 current) is what makes this tractable at all: the capture side is bit-identical,
 so the discrepancy is entirely in the presentation count and is not RNG
-divergence. The throw figure is recorded as stale; `AGENTS.md` gate 5 says not to
+divergence. The throw figure is recorded as stale; docs/verification.md gate 5 says not to
 expect it back.
 
 Every `drawn` figure here is a `--present-every 1` figure. That flag sets the
@@ -3593,7 +3593,7 @@ and **not** from the `--widescreen` option handler in `sdb_option`. So a bare
 `--widescreen 21:9` presented an 8-column black gutter at the block edge — the
 exact artefact widescreen exists to remove, and the reason `overscan` was folded
 into this feature at all — while the same feature through the launcher revealed
-it. AGENTS.md's documented gate command uses `--widescreen`, so its "no black
+it. docs/verification.md's documented gate command uses `--widescreen`, so its "no black
 gutter" expectation was being measured with the reveal **off**.
 
 Fixed, and the obvious one-line fix was the wrong shape twice:
@@ -4034,7 +4034,7 @@ Seam diff 0, one pillarbox.
   whole-image last.
 - **A windowed capture diffed against a headless replay.** The capture is 239 rows
   and the replay is 240, so every row is off by one and the diff is meaningless —
-  AGENTS.md says these runs are different machines, and here it showed up as 21958
+  docs/known-issues.md says these runs are different machines, and here it showed up as 21958
   differing pixels with columns 0–7 identical. Any A/B on a capture has to be
   replay-against-replay.
 
@@ -4062,6 +4062,15 @@ Seam diff 0, one pillarbox.
   columns from the presented scroll, which is exactly what the anchor changes. It
   reports ~9400 px of violation on every frame on the pre-change build too — an
   identical failure, so not a regression, but a gate being run outside its domain.
+
+**Camera lock is an option, not a separate package.** The manifest format has no
+feature dependency — features are independently enabled (`MOD_PACKAGES.md`). A
+separate `camera-lock` feature would be enabled on its own and do nothing at stock
+width, which is verbatim the "feature looks like it did nothing" failure this
+project already paid for twice (with overscan and margin-sprites). The same
+reasoning kept margin sprites inside `widescreen` rather than as their own toggle:
+a margin with no players in it is not a wider game (§26).
+
 
 
 ## 29. The margin seam: a character drawn in part at the handover
@@ -4301,7 +4310,7 @@ wrong thing. **`[feature.values]` are applied whether or not the feature is
 `SDB_TRACE` confirms `camera locked` and the `sdbws` probe shows `s_ws_lock=1`,
 `s_ws_aspect=4` with every feature `enabled = false`.
 
-That is the same file AGENTS.md already warns about from the other side (values
+That is the same file docs/known-issues.md already warns about from the other side (values
 attached to the wrong feature are silently dropped). Both halves are needed: the
 wrong attachment drops the value, and a *correct* attachment applies it even
 though the feature is off. **An all-off catalog must have `aspect = "stock"` and
@@ -4333,6 +4342,18 @@ camera-stepping frames against `$C3/$C4` ≈33%. They measure background alignme
 at the join and this project measures sprite-object agreement, so they need not
 contradict — but it is live, and the capture-filter attempt above is the one that
 would have forced the choice.
+
+**Mod toggles run a full activation pass.** Every toggle in the in-game menu
+(`mod_set` → `provider_commit` → `s_host.mods_changed` →
+`cyc_session_mods_reapply` → `nes_mod_runtime_activate_plugins`) runs all reset
+callbacks, then all committed plugins. Toggling the upscaler therefore re-runs
+`sdb_ws_disable`/`sdb_ws_enable`, and anything a reset callback destroys is
+destroyed by a feature nobody touched — the margin's captured parts went 71 over
+11 objects → 0 for four frames → 28 → 59 while the game was paused. Fixed by
+recording the frame the store was switched off at and keeping it when no guest
+frame has run since (`s_frame - s_margin_off_frame <= 1`), forgetting it
+otherwise. Measured on `tas/vectors/sdb_sweep.input`: pre-fix f550 0 parts,
+fixed f550 32 parts; `drawn` 23019 → 23099 (+80), every other counter identical.
 
 ## 30. Why the seam fix cannot ship: the follow-camera doubling
 
@@ -4915,7 +4936,7 @@ frame, so the RAM belongs 2–3 frames past its label — measured, consistently
 comparison built on it reported 160–460 differing RAM bytes at **every** frame,
 which reads as "the replay is a different machine" and is a mislabelled sample. A
 save state is used for the probe instead: it cannot be mislabelled, because it says
-what frame it is. Same class as the `--present-out` index trap in AGENTS.md.
+what frame it is. Same class as the `--present-out` index trap in docs/known-issues.md.
 
 ### What this does not buy
 
@@ -5114,7 +5135,7 @@ regression, but the quoted baseline does not reproduce over a 1168-frame
 follow-mode window.
 
 **3. `margin_track.py` does not reproduce either.** 20 and 12 anomalies on both
-builds where AGENTS.md records "one `cshift` on the sweep … and none on the pan
+builds where the verification manual records "one `cshift` on the sweep … and none on the pan
 vector". Same window question as (2): the baselines were taken over a different
 frame range, and nothing records which.
 
@@ -5337,8 +5358,8 @@ pointing `--mods-root` at it changed **nothing**: the capture ran with the
 launcher's `state.toml`, which said `aspect = "fit"` and **`camera =
 "locked"`**. The script's own output said `camera: follow`.
 
-That is AGENTS.md's "a follow gate run without editing the catalog runs LOCKED
-and passes for the wrong reason", and the per-run catalog did not protect
+That is docs/known-issues.md's trap — "a follow gate run without editing the catalog runs LOCKED
+and passes for the wrong reason" — and the per-run catalog did not protect
 against it. The command line does, because our option handler runs after the
 mods activate — so the script now passes `--widescreen`, `--camera` and
 `--ppu-overclock` on the command line, and writes `run-args.txt` beside the
@@ -5554,7 +5575,7 @@ file is numbered from the counter incremented after the frame ran.
 
 **The HEADLESS host is one different.** There the file number is the loop's
 frame counter and the composite's `s_frame` is one ahead, so file N is the
-trace's `sdbw` N+1 — which is the convention AGENTS.md and `anchor_gate.py`
+trace's `sdbw` N+1 — which is the convention docs/known-issues.md and `anchor_gate.py`
 (`FILE_OFFSET = -1`) document, and the one every gate that pairs files with
 records is run against. **A windowed capture is one frame out from a headless
 one**, and the tools that pair the two take the union of the candidate windows

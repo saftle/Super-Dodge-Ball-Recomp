@@ -46,7 +46,7 @@ they would cost to be wrong.
   the machine's picture being absent (it is inside the canvas by construction).
 
   WHY THE FRAME INDEX IS OFF BY ONE: the presented index runs one AHEAD of the
-  trace's frame counter (AGENTS.md, Known Issues), so the anchor record whose `f`
+  trace's frame counter (docs/known-issues.md), so the anchor record whose `f`
   equals presented file N is the compose that produced file N, and file N holds
   guest frame N-1 -- which is what a stock run writes at index N-1. This gate
   first probed a +/-4 window around each anchor frame and reported 27 frames
@@ -81,7 +81,7 @@ except ImportError:  # system python3 has Pillow; the venv does not
 COURT_LO, COURT_HI = 40, 480
 
 # WHICH FILE AN ANCHOR RECORD BELONGS TO. The presented index runs ONE AHEAD of
-# the trace's frame counter (AGENTS.md, Known Issues): the anchor record with
+# the trace's frame counter (docs/known-issues.md): the anchor record with
 # `f = N` was written by the compose that produced presented file N-1. Both runs
 # and a stock run present on the same cadence, so ONE index pairs all three.
 #

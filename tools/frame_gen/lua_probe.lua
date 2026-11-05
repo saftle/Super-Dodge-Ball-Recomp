@@ -39,7 +39,7 @@
 --   xvfb-run -a ./external/mesence/Mesen --testRunner ROM lua_probe.lua
 --
 -- WHY THIS IS A TOOL AND NOT A SNIPPET
---   The MesenCE invocation traps in AGENTS.md (the sandbox must own the binary
+--   The MesenCE invocation traps in docs/research.md (§16, §23) (the sandbox must own the binary
 --   and its settings.json, xvfb-run word-splits a path containing spaces, and
 --   --testRunner stdout carries no logs) mean getting a script to run at all
 --   is most of the work. This one produces a file and nothing on stdout.

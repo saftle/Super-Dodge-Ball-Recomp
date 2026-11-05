@@ -6,10 +6,10 @@ inputs, and these pin the *machine*.
 ## What this is for
 
 `play_record.sh` writes a vector, so a played session can be replayed. A vector
-carries the INPUTS to a run, not the run. Super Dodge Ball is random, and
-AGENTS.md's standing finding is that a headless replay of a recorded windowed
-vector is a **different machine from frame 4** — so by the time you reach the
-artifact you are measuring something else. AGENTS.md puts a number on what that
+carries the INPUTS to a run, not the run. Super Dodge Ball is random, and a
+headless replay of a recorded windowed vector is a **different machine from
+frame 4** (docs/known-issues.md) — so by the time you reach the artifact you
+are measuring something else. docs/known-issues.md puts a number on what that
 costs: a replay comparison "reported 0 differing pixels over 1263 frames" on a
 build that visibly doubled a running player. A green replay is not weak evidence
 here; it is evidence of nothing.
@@ -51,7 +51,7 @@ path:
 - **Not input timing.** Both hosts apply input before `cyc_session_frame_begin()`
   (`cyc_sdl.c:1452`, `cyc_host.c:1602`), keyed on the same counter.
 
-What remains is the windowed/headless divergence AGENTS.md already records as
+What remains is the windowed/headless divergence docs/known-issues.md already records as
 open and unattributed. **Do not guess at it from here** — this is a second
 measurement of it, at a known-good starting point, not an explanation.
 

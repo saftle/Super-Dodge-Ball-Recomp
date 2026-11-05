@@ -1,22 +1,73 @@
-# Super Dodge Ball Recomp
+# Super Dodge Ball Recompilation
+
+<p align="center">
+  <img src="docs/assets/title.png" alt="Super Dodge Ball title screen, recompiled build" width="400">
+  <br>
+  <img src="https://img.shields.io/github/license/saftle/Super-Dodge-Ball-Recomp?color=brightgreen" alt="License: PolyForm Noncommercial">
+  <img src="https://img.shields.io/badge/status-fully%20playable-success" alt="Status: Fully playable">
+  <img src="https://img.shields.io/badge/windows-linux-lightgrey" alt="Windows · Linux">
+</p>
 
 **Super Dodge Ball** (NES, 1989, Technōs Japan) recompiled to native C and running on your PC. Also available as **Nekketsu Koukou Dodgeball-bu** (Famicom, 1989) — the Japanese original, same engine, same mods, its own release builds.
 
-Not an emulator. The cartridge's 6502 machine code is translated to C at build time and executed natively against a cycle-accurate model of the console. It boots, it plays, and its memory state is byte-for-byte identical to an accurate emulator's from power-on through team select.
+> **Not an emulator.** The cartridge's 6502 machine code is translated to C at build time and executed natively against a cycle-accurate model of the console. It boots, it plays, and its memory state is byte-for-byte identical to an accurate emulator's from power-on through team select.
+
+**Both cartridges are fully playable** — title, menus, team select, and full matches end to end — throws land, damage numbers show, HUD and menus render. All enhancements are optional, off-by-default mods.
 
 You bring the ROM. Nothing from the cartridge ships here.
 
-![Super Dodge Ball title screen, recompiled build](docs/assets/title.png)
+<details>
+<summary>📖 Table of Contents</summary>
+
+- [Features](#features)
+- [Both Cartridges](#both-cartridges)
+- [Verification](#verification)
+- [Releases](#releases)
+- [Quick start](#quick-start)
+- [What this recomp adds](#what-this-recomp-adds)
+  - [Replays](#replays)
+  - [Remove character flicker](#remove-character-flicker)
+  - [Widescreen](#widescreen)
+  - [Diorama](#diorama)
+  - [CRT / Composite](#crt--composite)
+  - [Upscaler](#upscaler)
+  - [PPU overclocking](#ppu-overclocking)
+  - [VSync](#vsync)
+- [Cheats](#cheats)
+- [Language (Japanese build only)](#language-japanese-build-only)
+- [Controls](#controls)
+- [What is and is not finished](#what-is-and-is-not-finished)
+- [Developer documentation](#developer-documentation)
+  - [This is a recompiler, not an emulator](#this-is-a-recompiler-not-an-emulator)
+  - [Repository layout](#repository-layout)
+  - [The three files that matter](#the-three-files-that-matter)
+  - [Headless and scripted runs](#headless-and-scripted-runs)
+  - [Verification](#verification-1)
+    - [Co-simulation against MesenCE](#co-simulation-against-mesence)
+    - [blargg's CPU test suite](#blarggs-cpu-test-suite)
+    - [The mods' own gates](#the-mods-own-gates)
+    - [Frame comparison](#frame-comparison)
+    - [Deeper oracle work](#deeper-oracle-work)
+  - [Recording a playthrough](#recording-a-playthrough)
+  - [MesenCE, the reference emulator](#mesence-the-reference-emulator)
+  - [Notes from the trenches](#notes-from-the-trenches)
+- [ROM specifications](#rom-specifications)
+- [Developer docs](#developer-docs)
+- [References](#references)
+- [Legal and project notices](#legal-and-project-notices)
+- [License](#license)
+
+</details>
 
 | | |
 |---|---|
 | **Playable** | title, menus, team select, and full matches end to end — throws land, damage numbers show, HUD and menus render |
 | **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 · JP build verified the same way (600 frames, plus all five widescreen gates) |
-| **Mods** | 3, all **off by default** — flicker removal, widescreen with margin sprites, PPU overclocking |
+| **Mods** | 6, all **off by default** — flicker removal, widescreen (with margin sprites), PPU overclocking, diorama, CRT/composite, upscaler |
 | **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
 | **Engine patches** | 5 — two opt-in diorama profile flags, the opt-in band-limited audio synthesizer, the game-UI overlay hook, and the launcher's Language row. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
 | **Language** | the Japanese build ships a **fan-made English translation** — in progress, and the only English the Japanese cartridge has ever had ([Language](#language-japanese-build-only)). Opt-in, default Japanese |
-| **Open bugs** | 2, both in the flicker mod's presentation layer |
+| **Open bugs** | none known — one gate caveat below |
 
 Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley — framework questions belong upstream, game-specific issues belong [here](https://github.com/saftle/Super-Dodge-Ball-Recomp/issues). **This port is in active development; expect rough edges.**
 
@@ -24,6 +75,45 @@ Built with [NESRecomp](https://github.com/mstan/nesrecomp) by Matthew Stanley �
 > [Legal and project notices](#legal-and-project-notices). No game content is
 > included; you supply your own legally obtained ROM. Built with substantial AI
 > assistance — see the [AI disclosure](#ai-disclosure).
+
+## Features
+
+All enhancements below are **optional and off by default**. With everything off, the build is byte-identical to the unmodded game.
+
+| Feature | What it does | Both cartridges? |
+|---|---|---|
+| **Remove Character Flicker** | Fixes all three causes of sprite flicker (64-slot budget, object culling, damage/position number emitters) so characters stay whole | ✅ |
+| **Widescreen** | 16:9 / 21:9 / 32:9 — 426 / 560 / 854 columns. Reveals the 8 PPUMASK-clipped columns and draws the players the NES culled off-screen | ✅ |
+| **PPU Overclocking** | Adds blank scanlines before the NMI so the guest gets more CPU time per frame and runs faster | ✅ |
+| **Diorama (2.5D)** | Tilted-floor voxel view of the machine's own picture through the engine's voxel renderer | ✅ |
+| **CRT / Composite Filter** | Phosphor mask, composite bleed, halation, bloom — the picture through a CRT | ✅ |
+| **Pixel-Art Upscaler** | EPX, MMPX, or xBR at 2×/3×/4× — scales the picture without inventing colours (xBR blends) | ✅ |
+| **Cheats** | RetroArch `.cht` files — freeze RAM, conditional writes, Game Genie / Pro Action Replay spellings | ✅ |
+| **Replays** | Record a play session to a self-contained `.sdbdemo` and replay it later | ✅ |
+| **Fan Translation (JP only)** | Runtime Japanese→English: kana font patched to Latin, on-screen text substituted at frame end | JP only |
+
+## Both Cartridges
+
+| | Super Dodge Ball (USA) | Nekketsu Koukou Dodgeball-bu (Japan) |
+|---|---|---|
+| **ROM** | `roms/Super Dodge Ball (USA).nes` | `roms/Nekketsu Koukou Dodgeball-bu (Japan).nes` |
+| **Build** | `./build_and_run.sh` → `build-cycle/` | `./build_and_run_jp.sh` → `build-jp/` |
+| **Payload CRC-32** | `689971F9` | `62C67984` |
+| **File SHA-256** | `36fe18ef…` | `ab78baad…` |
+| **Translation** | Already English | Fan English (opt-in, default Japanese) |
+| **Cheats** | `cheats/Super Dodge Ball (USA).cht` | `cheats/Nekketsu Koukou Dodgeball-bu (Japan).cht` |
+
+Every mod works on both cartridges. Hook sites resolve by content CRC-32, not by address — so one codebase serves both. The launcher verifies the ROM this binary was built from: `build-cycle/nes_game` + USA ROM = "ROM verified"; `build-cycle/nes_game` + JP ROM = `LNG_ROM_WRONG`.
+
+## Verification
+
+Why you can trust this build:
+
+* **Co-simulation against MesenCE:** 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot through team select (TAS differential harness). Pixels are informational only — state bytes decide.
+* **blargg CPU test suite:** 25/25 — 20 RAM-text PASS (including `12-jmp_jsr`, the JSR/RTS case a less careful runtime fails) plus 5 screen-confirmed PASS.
+* **Native share over a match:** 99.8% — the guest cannot tell: `--frame-log` over 3000 frames on four vectors is byte-identical between seeded and unseeded builds, cycle count identical to the digit.
+
+State bytes decide; pixels don't. Cross-renderer RGB never matches exactly because palette emulation differs.
 
 ---
 
@@ -62,13 +152,11 @@ Where the launcher keeps its settings depends on how you installed it:
 Two things worth knowing about the packaged builds:
 
 - **The AppImage writes its settings next to itself**, in a
-  `.super-dodge-ball-recomp` folder. The engine keeps `config.ini`, the mod
-  catalog's state and the ROM path beside its executable, and an AppImage's
-  payload is read-only — so the game runs from a writable copy of itself.
-  Delete that folder to reset the launcher to its defaults.
-- **The launcher shows our own box art.** Replace
-  `assets/img/boxart.tga` with a 24-bit TGA of your own to change it. We do
-  not ship the retail cover: it carries the Nintendo Seal of Quality and
+  `.super-dodge-ball-recomp` folder. Delete that folder to reset the launcher to
+  its defaults.
+- **The launcher shows project-original box art.** Replace
+  `assets/img/boxart.tga` with a 24-bit TGA of your own to change it. The
+  retail cover is not shipped: it carries the Nintendo Seal of Quality and
   the line *"Licensed by Nintendo for Play on The Nintendo Entertainment
   System"*, and this program is neither licensed nor endorsed by Nintendo.
 
@@ -119,8 +207,8 @@ It prints exactly what is missing and stops rather than failing later.
 
 ## What this recomp adds
 
-Four mods, all in the launcher's **Mods** screen, all **off by default**. With all
-four off the build is byte-identical to the unmodded game. Cheats are a fifth
+Six mods, all in the launcher's **Mods** screen, all **off by default**. With all
+six off the build is byte-identical to the unmodded game. Cheats are a separate
 thing and are reached differently — see [Cheats](#cheats) below.
 
 **And this project ships a fan-made translation of the Japanese cartridge, in
@@ -205,12 +293,6 @@ emit an object it had dropped is extra work the guest then has to do, so its cyc
 count and NMI phasing shift by a couple of frames and OAM differs on 484 of 910
 frames. Nothing in the game can observe any of it — but "cannot observe" is not
 "byte-identical", and the picture (CIRAM) is identical on 899 of 910.
-
-> **Known issue, and the reason this is off by default:** with the mod on, the
-> level-switch screen after winning a match briefly shows white ghost sprites. Four
-> candidate fixes were built and measured; each one fixed this and broke something
-> worse. It needs a signal that the screen changed, and the mod has no notion of a
-> screen. Details in [`docs/plan.md` 16](docs/plan.md).
 
 ### Widescreen
 
@@ -316,7 +398,7 @@ the camera is the adapter's eased orbit, the floor is flat in v0, and the
 background relief (end-wall arches, crowd) is stage-3 work. It runs at stock
 width and on widescreen's composed canvas, where the wide margins become sky
 below row 48 while a scene is presented and the top band is restored
-full-width in our unit.
+full-width in this mod.
 
 **Known limits:**
 - **The court does not fit under the court camera.** The scene's world is the
@@ -427,7 +509,7 @@ Nothing new is drawn. The added lines are blank (rendering is off above scanline
 239) and audio pauses across them, so the picture stays 256×240 and the effect is
 purely extra CPU time. Same mechanism as MesenCE's *Additional scanlines before NMI*
 and FCEUX's post-render scanlines. Measured against MesenCE at **+12 work-ticks per
-frame on average, and the lead grows**; on our own backend, 262 lines roughly doubles
+frame on average, and the lead grows**; on this project's backend, 262 lines roughly doubles
 the per-frame CPU budget and the guest has a populated display list on 565 of 800
 frames instead of 316.
 
@@ -581,14 +663,7 @@ opt-in. The Japanese build's English mode is likewise partial — it is a fan
 translation, in progress ([Language](#language-japanese-build-only),
 [`docs/plan.md` 27](docs/plan.md)).
 
-### One open bug, and a gate caveat
-
-- **A one-frame ghost of a menu character.** A menu screen's character is retired
-  with `y=$F0`, the game then emits nothing for about 14 frames, and the mod repaints
-  it — a jumble of body parts on one frame of a screen transition, flicker mod only.
-  Four rules were built and measured; the nearest miss fixed the ghost cleanly and
-  cost 11% of sweep frames (8 players becoming 4). It needs to know *the screen
-  changed*, and it cannot currently. [`docs/plan.md` 16](docs/plan.md).
+### A gate caveat
 
 - **The margin gates are not currently believable.** Three of them do not reproduce
   their own recorded baselines on the committed build — `dupes.py` reports 574 and
@@ -600,73 +675,12 @@ translation, in progress ([Language](#language-japanese-build-only),
   comparison of two builds over a pass/fail against a quoted number**, and read
   [`docs/plan.md` 19](docs/plan.md) before quoting any of their verdicts.
 
-### Resolved, and worth not re-investigating
-
-- ~~**The margin drew a doubled character, a missing body, a character that
-  vanished for two frames, and a layer that flipped**~~ — **two causes, both in
-  the margin's clock and its depth order.** The margin's capture is **one frame
-  ahead of the picture**: the game builds its sprite list during frame N and the
-  PPU renders it in frame N+1, so the margin was painting the next frame's
-  list into this frame's picture, and its copy of a sprite sat a camera step
-  from the machine's copy of the same one. That is the doubled character and the
-  missing body. And the margin's depth order was its **record-slot** order,
-  which is not depth: the court is drawn in perspective, so the character lower
-  down the screen is in front, and one character's legs came across another's
-  face. Fixed by painting the previous frame's list and by painting top to
-  bottom by screen row.
-  [`docs/research.md` §39](docs/research.md),
-  [`docs/plan.md` 24](docs/plan.md).
-
-  **The lesson: a frame-to-frame artefact is a clock, and the machine's own
-  picture is the only reference.** The green-pixel count that looked like a
-  layering measurement is a *position* measurement — a character walking off
-  the machine's left edge takes its pixels with it — and it made the wrong
-  order look right for a while.
-
-- ~~**Bean Ball: the sprite list shrinks while you run the length of the map**~~ —
-  **the game does emit fewer sprites; the margin was throwing them away.** Not the
-  flicker mod: on every build frame the machine's live OAM and the mod's published
-  list agree exactly, and stock emits *fewer* sprites than the mod does. The game
-  stops emitting a character at native column ~250 — which leaves **167 columns of
-  court still on screen** — and the margin had captured every one of those
-  characters and then discarded them, because record byte 0 is the object's state
-  byte and the game parks an object at `$00` while still emitting it. The margin
-  held 4570 parts over 141 frames and drew 719. Fixed by one shared predicate.
-  [`docs/research.md` §34](docs/research.md), [`docs/plan.md` 14](docs/plan.md).
-
-  **The lesson that matters more than the fix: it was invisible to every gate
-  because it is inert on the stadium course.** The four vectors everyone tests move
-  the margin's `drawn` count by −16/+44/+96/−105 over 3000 frames. A gate that only
-  runs one course is a gate that only knows one course.
-
-### More resolved, and worth not re-investigating
-
-- ~~**Sprite judder while the camera pans**~~ — **it is the game's own cadence.**
-  The game updates its camera and its sprite OAM two frames apart, so a running
-  player detaches from the floor for two frames and snaps back. MesenCE reproduces it
-  exactly — same two-frame offset, same base position, same blip — so nothing here is
-  broken and a mod cannot reach it. `python3 tools/tas/judder.py RUN` re-derives the
-  whole thing in one command.
-- ~~**Widescreen cannot show more world than the game has**~~ — the bound is the
-  game's **camera window**, columns 40 to 480, not the end of the address space. And
-  with `camera = locked` there is no sliding at all.
-- ~~**Widescreen margins are background only**~~ — part of the feature now, not a
-  toggle. A margin with no players in it is not a wider game.
-- ~~**Sprites double when both display mods are on**~~ — fixed, with the invariant
-  checked rather than assumed.
-- ~~**A mod toggle blanked the margins for four frames**~~ — fixed. Every toggle in
-  the in-game menu runs a full activation pass (reset callbacks, then plugins), so
-  toggling the upscaler re-ran `sdb_ws_disable` and its `memset(s_margin_obj)`
-  wiped every captured margin part — 71 over 11 objects to 0 for four frames — while
-  the game was paused. The store now survives a paused re-apply and is only forgotten
-  when the game has actually run frames with the capture off. `drawn` 23019 → 23099;
-  every other counter identical. `tools/widescreen/menu_toggle.py` and
-  `margin_parts.py` are the repro and the instrument.
-- ~~**Character flickering**~~ — fixed, all three causes.
-
 ---
 
 # How it works
+
+<details>
+<summary>🏗️ Developer documentation — how this works (click to expand)</summary>
 
 ## This is a recompiler, not an emulator
 
@@ -717,7 +731,7 @@ by content.
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
 | `external/mesence/` | MesenCE, the reference emulator |
 | `tools/` | Measurement harnesses — see [verification](#verification) — and the release recipe in [`tools/release/`](tools/release/) |
-| `docs/` | [`research.md`](docs/research.md) (42 sections), [`plan.md`](docs/plan.md) (the open-issues list) |
+| `docs/` | [`README.md`](docs/README.md) (index), [`research.md`](docs/research.md) (42 sections, every measurement), [`plan.md`](docs/plan.md) (open issues), [`verification.md`](docs/verification.md) (gates), [`known-issues.md`](docs/known-issues.md) (pitfalls), [`mesen-lua-api.md`](docs/mesen-lua-api.md) (oracle API), [`diorama.md`](docs/diorama.md) (2.5D mod plan) |
 | `tas/vectors/` | Recorded input vectors, including one captured from a hand-played session |
 | `build-cycle/` | The build. Gitignored; holds the per-instruction generated C and `nes_game` |
 
@@ -785,7 +799,15 @@ Super Dodge Ball Recomp/
 │                                  #   flags, 003 band-limited audio,
 │                                  #   004 game-UI overlay hook,
 │                                  #   005 the launcher's Language row)
-├── docs/                          # research.md, plan.md, assets/
+├── docs/                          # developer docs — see docs/README.md
+│   ├── README.md                  # docs index: current vs historical
+│   ├── diorama.md                 # diorama (2.5D) mod plan & profile
+│   ├── known-issues.md            # environment pitfalls & verified facts
+│   ├── mesen-lua-api.md           # MesenCE Lua API reference
+│   ├── plan.md                    # open issues & current position
+│   ├── research.md                # deep record: measurements behind every claim
+│   ├── verification.md            # the gate manual (per-mod checklists)
+│   └── assets/                    # boxart, title screens
 ├── VERSION                        # the release version
 ├── setup.sh · build_and_run.sh · CMakeLists.txt
 ├── pyproject.toml                 # the Python tooling's package metadata
@@ -925,11 +947,11 @@ python3 tools/blargg/run_blargg.py --tier cpu     # ask first — many minutes
 
 ### The mods' own gates
 
-Each mod has a numbered gate list in [`AGENTS.md`](AGENTS.md), each gate naming the
-measurement that decides it — margin sprites off vs on must be byte-identical over
-700 frames, the machine's own 256 columns must differ by zero pixels, `drawn` and
-`off-edge` are pinned at 33,885 and 3,951 on the sweep vector. Read those before
-changing a mod; they encode what is easy to break silently.
+Each mod has a numbered gate list in [`docs/verification.md`](docs/verification.md),
+each gate naming the measurement that decides it — margin sprites off vs on must be
+byte-identical over 700 frames, the machine's own 256 columns must differ by zero
+pixels, `drawn` and `off-edge` are pinned at 33,885 and 3,951 on the sweep vector.
+Read those before changing a mod; they encode what is easy to break silently.
 
 ### The Japanese translation's gate
 
@@ -1233,6 +1255,9 @@ trust a green audit.
 
 # ROM, references and notices
 
+
+</details>
+
 ## ROM specifications
 
 No ROM ships here and no assets are extracted from one. You supply your own legally
@@ -1280,6 +1305,9 @@ still needs upstreaming, the record of the three that landed upstream
 active patches this project now carries (two opt-in diorama profile fields, the
 opt-in band-limited audio synthesizer, the game-UI overlay hook, and the launcher's
 Language row for the Japanese build's English mode).
+
+<details>
+<summary>🔗 References (click to expand)</summary>
 
 ## References
 
@@ -1329,6 +1357,9 @@ Language row for the Japanese build's English mode).
   input
 - **[Romhacking.net](https://www.romhacking.net/games/814)** ·
   **[StrategyWiki](https://strategywiki.org/wiki/Super_Dodge_Ball_(NES))**
+
+
+</details>
 
 ## Legal and project notices
 

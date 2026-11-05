@@ -45,9 +45,9 @@ and a change in it is still visible.
 WHAT IT IS NOT
 --------------
 Not a proof that the artifact reappeared, and not a bound on how long an anchor
-holds -- AGENTS.md has the measurement for that. It reads no pixels. It proves
+holds -- docs/known-issues.md has the measurement for that. It reads no pixels. It proves
 the replay is the same machine at one frame, which is the thing every
-measurement taken at a replay depends on and the thing AGENTS.md says is missing
+measurement taken at a replay depends on and docs/known-issues.md says is missing
 ("a headless replay of a recorded vector is a DIFFERENT machine from frame 4").
 
 Usage:
@@ -224,7 +224,7 @@ def main():
     print("                 load put the replay exactly on this run's state, and the")
     print("                 guest matched byte for byte at +3 (AGENTS.md).")
     print("             It is the windowed and headless machines parting company again")
-    print("             past the anchor, which AGENTS.md records as open and")
+    print("             past the anchor, which docs/known-issues.md records as open and")
     print("             unattributed. --wav-out does not change it, so it is not the")
     print("             audio path either.")
     print("             And it is NOT PREDICTABLE from the frame count: measured at +9,")

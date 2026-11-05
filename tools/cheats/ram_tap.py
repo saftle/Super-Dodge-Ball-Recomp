@@ -4,7 +4,7 @@
 WHY THIS EXISTS
 ---------------
 To find the byte that advances the stage you have to watch a real stage
-transition, and AGENTS.md is blunt about where that watching has to happen: a
+transition, and docs/known-issues.md is blunt about where that watching has to happen: a
 headless replay of a recorded windowed vector is NOT the same machine (it
 diverges at frame 4), and a green replay comparison is "a false pass on the
 exact thing under test". So the obvious plan -- record a vector, replay it with

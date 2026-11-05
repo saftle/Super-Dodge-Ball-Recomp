@@ -5462,8 +5462,8 @@ static int sdb_ws_width_for(int mode, int rows)
 }
 
 /* What the reveal should be, in one place and in one precedence: an explicit
- * `--overscan` first, then `SDB_OVERSCAN` (the headless A/B AGENTS.md documents
- * for gate 5), then widescreen's own default of revealing.
+ * `--overscan` first, then `SDB_OVERSCAN` (the headless A/B docs/verification.md documents,
+ * gate 5), then widescreen's own default of revealing.
  *
  * The environment read lives HERE rather than in an activation plugin because
  * the two ways of turning widescreen on have to answer identically: with it in
@@ -5492,7 +5492,7 @@ static void sdb_ws_apply(void)
      * `--widescreen 21:9` left s_ws_reveal at 0 and presented the eight columns
      * PPUMASK hides as the black band the PPU itself painted -- the exact
      * artefact widescreen exists to remove, and the reason `overscan` was
-     * folded into this feature in the first place. AGENTS.md's documented
+     * folded into this feature in the first place. docs/verification.md's documented
      * widescreen gate command uses `--widescreen`, so its "no black gutter"
      * expectation was being measured with the reveal off.
      *
