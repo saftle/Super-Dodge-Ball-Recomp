@@ -1,8 +1,9 @@
-diff --git a/runner/cyc/cyc_settings.c b/runner/cyc/cyc_settings.c
-index c4c296d..a750a2a 100644
 --- a/runner/cyc/cyc_settings.c
 +++ b/runner/cyc/cyc_settings.c
-@@ -23,6 +23,7 @@ void cyc_settings_default(CycSettings *s)
+@@ -20,12 +20,13 @@
+     s->integer_scale = 1;
+     s->linear_filter = 0;
+     s->vsync = 0;
      s->audio_enabled = 1;
      s->volume = 100;
      s->skip_launcher = 0;
@@ -10,7 +11,13 @@ index c4c296d..a750a2a 100644
      s->rewind_enabled = 1;
      s->rewind_depth = 100;
      s->rewind_interval = 4;
-@@ -144,6 +145,7 @@ bool cyc_settings_load(CycSettings *s, const char *path, FILE *log, const CycSet
+     s->view_mode = 0;
+     s->zapper_mouse = s->zapper_crosshair = 1;
+     s->hdpack_enabled = 1;
+@@ -141,12 +142,13 @@
+         case SEC_DISPLAY:
+             if (eq_ci(key, "WindowScale")) bad = !parse_int(val, &v) || (s->window_scale = clampi(v, 1, 8), 0);
+             else if (eq_ci(key, "Fullscreen")) bad = !parse_int(val, &v) || (s->fullscreen = clampi(v, 0, 2), 0);
              else if (eq_ci(key, "IntegerScale")) bad = !parse_int(val, &v) || (s->integer_scale = v != 0, 0);
              else if (eq_ci(key, "LinearFilter")) bad = !parse_int(val, &v) || (s->linear_filter = v != 0, 0);
              else if (eq_ci(key, "VSync")) bad = !parse_int(val, &v) || (s->vsync = v != 0, 0);
@@ -18,7 +25,13 @@ index c4c296d..a750a2a 100644
              else if (eq_ci(key, "HdPackEnabled")) bad = !parse_int(val, &v) || (s->hdpack_enabled = v != 0, 0);
              else if (eq_ci(key, "HdPackDir")) snprintf(s->hdpack_dir,sizeof s->hdpack_dir,"%s",val);
  #ifdef NESRECOMP_CYCLE_HDPACK
-@@ -236,6 +238,7 @@ bool cyc_settings_save(const CycSettings *s, const char *path, const CycSettings
+             else if (eq_ci(key, "HDResolution")) bad = !parse_hd_resolution(val, &s->hd_resolution);
+ #endif
+             break;
+@@ -233,12 +235,13 @@
+     FILE *f = fopen(tmp, "w");
+     if (!f) return false;
+     fprintf(f, "# NESRecomp cycle-backend settings: the launcher, the in-game menu and the\n"
                 "# window write this file. Keys are SDL key and controller names.\n");
      fprintf(f, "[Display]\nWindowScale = %d\nFullscreen = %d\nIntegerScale = %d\nLinearFilter = %d\nVSync = %d\n",
              s->window_scale, s->fullscreen, s->integer_scale, s->linear_filter, s->vsync);
@@ -26,11 +39,15 @@ index c4c296d..a750a2a 100644
      fprintf(f,"HdPackEnabled = %d\nHdPackDir = %s\n",s->hdpack_enabled,s->hdpack_dir);
  #ifdef NESRECOMP_CYCLE_HDPACK
      fprintf(f, "HDResolution = %d\n", s->hd_resolution);
-diff --git a/runner/cyc/cyc_settings.h b/runner/cyc/cyc_settings.h
-index f8c64b6..fe446cd 100644
+ #endif
+     fprintf(f, "[Audio]\nEnabled = %d\nVolume = %d\n", s->audio_enabled, s->volume);
+     fprintf(f, "[Input]\n");
 --- a/runner/cyc/cyc_settings.h
 +++ b/runner/cyc/cyc_settings.h
-@@ -37,6 +37,7 @@ typedef struct CycSettings {
+@@ -34,12 +34,13 @@
+ typedef struct CycSettings {
+     int  window_scale;      /* 1..8 */
+     int  fullscreen;        /* 0 off, 1 borderless, 2 exclusive */
      int  integer_scale;     /* bool */
      int  linear_filter;     /* bool */
      int  vsync;             /* bool: sync presents to the display refresh */
@@ -38,11 +55,15 @@ index f8c64b6..fe446cd 100644
      int  audio_enabled;     /* bool */
      int  volume;            /* 0..100 */
      int  skip_launcher;     /* bool */
-diff --git a/runner/cyc/cyc_ui_launcher.c b/runner/cyc/cyc_ui_launcher.c
-index 92f1cc5..022f90d 100644
+     int  rewind_enabled, rewind_depth, rewind_interval; /* local desktop history */
+     char netplay_player_name[64]; /* [Netplay] PlayerName */
+     int  view_mode;         /* RECOMP_RUNTIME_UI_VIEW_* of a game that has view modes; 0 native */
 --- a/runner/cyc/cyc_ui_launcher.c
 +++ b/runner/cyc/cyc_ui_launcher.c
-@@ -60,6 +60,7 @@ static void to_launcher(const CycSettings *s, RecompLauncherCSettings *io, const
+@@ -57,12 +57,13 @@
+     io->fullscreen = s->fullscreen;
+     io->integer_scale = s->integer_scale;
+     io->linear_filter = s->linear_filter;
      /* The host's 1/0 predates the setting: always transfer an opinion, so the
       * row shows ours rather than the model's ON seed. */
      io->vsync = s->vsync ? RECOMP_LAUNCHER_VSYNC_ON : RECOMP_LAUNCHER_VSYNC_OFF;
@@ -50,7 +71,13 @@ index 92f1cc5..022f90d 100644
      io->enable_audio = s->audio_enabled;
      io->volume = s->volume;
      io->skip_launcher = s->skip_launcher;
-@@ -100,6 +101,7 @@ static void from_launcher(const RecompLauncherCSettings *io, CycSettings *s, con
+     io->rewind_enabled = s->rewind_enabled;
+     io->rewind_depth = s->rewind_depth;
+     io->rewind_interval = s->rewind_interval;
+@@ -97,12 +98,13 @@
+     s->fullscreen = io->fullscreen < 0 ? 0 : io->fullscreen > 2 ? 2 : io->fullscreen;
+     s->integer_scale = io->integer_scale != 0;
+     s->linear_filter = io->linear_filter != 0;
      /* SDL2 cannot do adaptive (no swap-interval API on the 2D renderer), so
       * Adaptive and On both mean synced presents. */
      s->vsync = io->vsync == RECOMP_LAUNCHER_VSYNC_ON || io->vsync == RECOMP_LAUNCHER_VSYNC_ADAPTIVE;
@@ -58,7 +85,13 @@ index 92f1cc5..022f90d 100644
      s->audio_enabled = io->enable_audio != 0;
      s->volume = io->volume < 0 ? 0 : io->volume > 100 ? 100 : io->volume;
      s->skip_launcher = io->skip_launcher != 0;
-@@ -215,6 +217,12 @@ int cyc_ui_launcher(CycSettings *settings, const char *settings_path, const CycH
+     s->rewind_enabled = io->rewind_enabled != 0;
+     s->rewind_depth = io->rewind_depth < 4 ? 4 : io->rewind_depth > 240 ? 240 : io->rewind_depth;
+     s->rewind_interval = io->rewind_interval < 1 ? 1 : io->rewind_interval > 60 ? 60 : io->rewind_interval;
+@@ -212,12 +214,18 @@
+     gi.name = name;
+ #ifdef NES_HOST_HAS_RECOMP_UI
+     gi.netplay=nes_host_lobby_init(name,*rom_path);
      gi.netplay_supported=gi.netplay!=NULL;
      if(s_net_returned){nes_host_lobby_returned(&gi,s_net_error);s_net_returned=0;}
  #endif
@@ -71,11 +104,31 @@ index 92f1cc5..022f90d 100644
      gi.region = NULL;                 /* the identity is the image's SHA-256, not a region */
      gi.num_players = CYC_GAME_PLAYERS;
  #ifdef CYC_GAME_ZAPPER_PORT
-@@ -319,6 +327,7 @@ int cyc_ui_launcher(CycSettings *settings, const char *settings_path, const CycH
+     gi.zapper = 1;
+ #endif
+     gi.has_renderer = 0;              /* the cycle host has one SDL renderer */
+@@ -316,12 +324,24 @@
+     out_rom[0] = 0;
+     cyc_diagnostics_note("entering launcher");
+     int act = recomp_launcher_run_window(title, &io, &gi, ".", *rom_path ? *rom_path : "", out_rom, sizeof(out_rom));
      cyc_diagnostics_note("launcher returned action=%d", act);
      /* The edits come back whichever way the launcher closed. */
      from_launcher(&io, settings, shortcuts, count);
++#ifdef _WIN32
++    /* MinGW has no POSIX setenv; _putenv is the spelling there, and it is what
++     * getenv reads back. */
++    {
++        char envbuf[32];
++        snprintf(envbuf, sizeof envbuf, "SDB_LANGUAGE=%s",
++                 settings->language_index ? "english" : "japanese");
++        _putenv(envbuf);
++    }
++#else
 +    setenv("SDB_LANGUAGE", settings->language_index ? "english" : "japanese", 1);
++#endif
  #ifdef NES_HOST_HAS_RECOMP_UI
      if(act==RECOMP_LAUNCHER_RESULT_LAUNCH && io.netplay_launch.enabled) {
          NesNetplayConfig cfg;
+         if(nes_host_lobby_config_from_launch(&io.netplay_launch,&cfg))nes_netplay_set_pending_config(&cfg);
+     }
+ #endif
