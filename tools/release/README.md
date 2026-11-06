@@ -57,7 +57,10 @@ the shipped artifact is `SuperDodgeBallRecomp` / `SuperDodgeBallRecomp.exe`.
 
 ## What a release contains, and what it does not
 The archive carries the recompiled executable, the launcher's assets, the mod
-packages (declarations only), the cheat file and the licences.
+packages (declarations only), the cheat file, the JP build's English text
+sidecar (`text/sdb_text_jp_en.txt`, required by English mode's string rewrite;
+the font lives in the binary, the table in the file — without it the kana
+screens render with Latin glyph shapes) and the licences.
 
 It carries **no ROM**. The launcher asks the player for their own copy at
 first launch, and the engine verifies it against the SHA-256 baked into the

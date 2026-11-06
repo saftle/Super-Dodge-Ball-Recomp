@@ -46,6 +46,9 @@ head -c 2 "${appdir}/AppRun" | grep -q '#!' || {
 [ -d "${appdir}/usr/bin/mods/packages" ] || { echo "missing mod packages" >&2; exit 1; }
 [ -d "${appdir}/usr/bin/cheats" ] || { echo "missing cheats" >&2; exit 1; }
 [ -d "${appdir}/usr/bin/licenses" ] || { echo "missing licences" >&2; exit 1; }
+# The JP build's English sidecar: without it English mode patches the font
+# and rewrites no strings -- the "weird mix of Latin and Japanese".
+[ -f "${appdir}/usr/bin/text/sdb_text_jp_en.txt" ] || { echo "missing the JP text sidecar" >&2; exit 1; }
 
 # The release's own mod manifests, and nothing else.
 required_mods='packages/super-dodge-ball.character-flicker/1.0.0/manifest.toml

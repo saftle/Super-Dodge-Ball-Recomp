@@ -392,7 +392,22 @@ def main() -> int:
         (stage / "cheats").mkdir()
         print(f"  no cheat file for {ROM_NAME} -- shipping an empty cheats/ dir")
 
-    # 6. licences
+    # 6. text -- the JP build's English sidecar. SDB_LANGUAGE=english tells the
+    #    game to substitute the English nametable runs at frame end; without
+    #    the sidecar the font patch stands in the CHR but the strings stay
+    #    Japanese, i.e. kana rendered with the patched Latin glyph shapes.
+    #    That is the "weird mix of Latin and Japanese" the AppImage produced.
+    #    The USA build ships the same file and ignores it (its text is already
+    #    Latin). The engine looks for text/<Display name>.en.txt first, then
+    #    text/sdb_text_jp_en.txt, so anything in this directory is fair game.
+    text_dir = exe_dir / "text"
+    if not text_dir.is_dir():
+        die(f"no text at {text_dir}")
+    if not any(text_dir.iterdir()):
+        die(f"empty text at {text_dir}; the JP sidecar did not ship with the build")
+    copy_tree(text_dir, stage / "text")
+
+    # 7. licences
     licences = stage / "licenses"
     licences.mkdir()
     for target_name, source in LICENCE_SOURCES:
@@ -401,7 +416,7 @@ def main() -> int:
             die(f"missing licence: {source}")
         shutil.copy2(source_path, licences / target_name)
 
-    # 7. the readme
+    # 8. the readme
     # The platform is spelled for a reader here ("Windows"), while the
     # archive's own name keeps the lowercase form the conventions use.
     platform_label = {"linux": "Linux", "windows": "Windows",
@@ -418,7 +433,7 @@ def main() -> int:
         cheat=cheat_name)
     (stage / "README.txt").write_text(readme, encoding="utf-8")
 
-    # 8. the guard
+    # 9. the guard
     forbidden = guard(stage)
     if forbidden:
         die("player data or a ROM found in the release stage: " + ", ".join(forbidden))

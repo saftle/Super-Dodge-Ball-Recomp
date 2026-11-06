@@ -126,15 +126,19 @@ echo "=== Assembling the AppDir ==="
     --icon-filename super-dodge-ball-recomp \
     || { echo "error: linuxdeploy failed" >&2; exit 1; }
 
-# linuxdeploy copies the executable into usr/bin; the launcher, the mod
-# catalog and the cheat file are resolved relative to it, so they go there
-# too.
+# the launcher, the mod catalog, the cheat file and the JP build's English
+# text sidecar are resolved relative to it, so they go there too.
 cp -r "${BUILD_DIR}/assets" "${APPDIR}/usr/bin/assets"
 # Only the packages: state.toml is the PLAYER's (which features they have
 # switched on) and is written at run time into the writable copy.
 mkdir -p "${APPDIR}/usr/bin/mods"
 cp -r "${BUILD_DIR}/mods/packages" "${APPDIR}/usr/bin/mods/packages"
 cp -r "${BUILD_DIR}/cheats" "${APPDIR}/usr/bin/cheats"
+# Without this the English selection patches the font and rewrites nothing:
+# the kana screens render as Latin-glyph soup ("weird mix of Latin and
+# Japanese"). The engine looks for text/<display name>.en.txt, then
+# text/sdb_text_jp_en.txt -- either one is enough; the JP sidecar is it.
+cp -r "${BUILD_DIR}/text" "${APPDIR}/usr/bin/text"
 mkdir -p "${APPDIR}/usr/bin/licenses"
 for f in "${ROOT}/LICENSE.md" "${ROOT}/NOTICE.md" \
          "${ROOT}/external/nesrecomp/LICENSE" \

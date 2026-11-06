@@ -41,14 +41,16 @@ modules:
           -DNESRECOMP_BOXART="$PWD/docs/assets/boxart.tga" \
           -DSDL2_DIR=/usr/lib/x86_64-linux-gnu/cmake/SDL2
       - cmake --build build --parallel 4
-      # The engine resolves the launcher assets, the mod catalog and the
-      # cheat file relative to the executable, so they travel with it.
+      # The engine resolves the launcher assets, the mod catalog, the cheat file and the
+      # JP English text sidecar relative to the executable, so they travel with it.
       # /app/bin is the Flatpak's executable directory and is on the PATH.
       - install -Dm755 "build/$(cat tools/release/exe.name)" "/app/bin/$(cat tools/release/exe.name)"
-      - install -d /app/bin/assets /app/bin/mods /app/bin/cheats /app/bin/licenses
+      - install -d /app/bin/assets /app/bin/mods /app/bin/cheats /app/bin/text /app/bin/licenses
       - cp -r build/assets/. /app/bin/assets/
       - cp -r build/mods/packages /app/bin/mods/packages
       - cp -r build/cheats/. /app/bin/cheats/
+      # The JP build's English text sidecar; without it the English selection patches the font and rewrites nothing.
+      - cp -r build/text/. /app/bin/text/
       - install -Dm644 LICENSE.md /app/bin/licenses/Super-Dodge-Ball-Recomp-LICENSE.md
       - install -Dm644 NOTICE.md /app/bin/licenses/Super-Dodge-Ball-Recomp-NOTICE.md
       - install -Dm644 external/nesrecomp/LICENSE /app/bin/licenses/NESRecomp-LICENSE.txt
