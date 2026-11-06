@@ -1,0 +1,85 @@
+--- a/runner/cyc/hw_apu.c
++++ b/runner/cyc/hw_apu.c
+@@ -736,12 +736,46 @@
+     } else {
+         for (int ch = 0; ch < 4; ch++) {
+             LengthCounter *l = &apu.len[ch];
+             if (l->reload) l->count = l->reload_value;
+             l->reload = 0;
+         }
++    }
++}
++
++/* The controller ports, clocked without the audio clock.
++ *
++ * On hardware the 4021 in the pad is clocked by the $4016 read itself; this
++ * model schedules the shift a couple of APU cycles after the read so that two
++ * back-to-back reads still see distinct bits, and it latches the eight button
++ * states while the strobe is high. None of that is audio: it must keep working
++ * where the audio clock is deliberately frozen -- the extra blank scanlines of
++ * a PPU overclock, which sit at scanline 240 between the visible picture and
++ * the NMI. A game is free to poll the pad there (a CPU with four times the
++ * frame's cycles reaches its poll earlier in the frame), and with the shift
++ * register frozen every read returned the same bit: measured here, one poll
++ * read sixteen 1s, the menu saw a button press nobody made, and SELECT PLAYERS
++ * advanced by itself. The stock path does not run this code at all: with no
++ * extra scanlines, hw_extra_timing.active is never set. */
++void apu_controller_cycle(void)
++{
++    if (apu.strobe | apu.shift_delay[0] | apu.shift_delay[1]) {
++        for (int port = 0; port < 2; port++) {
++            if (apu.strobe) apu.shift_delay[port] = 0;
++            else if (apu.shift_delay[port] && --apu.shift_delay[port] == 0)
++                apu.shift[port] = (uint8_t)(apu.shift[port] << 1 | 1);
++        }
++    }
++    if (apu.strobe) {
++        if (!apu.strobed) {
++            apu.strobed = 1;
++            apu.shift[0] = apu.buttons[0];
++            apu.shift[1] = apu.buttons[1];
++        }
++    } else {
++        apu.strobed = 0;
+     }
+ }
+ 
+ void apu_cycle(void)
+ {
+     if (apu.strobe | apu.shift_delay[0] | apu.shift_delay[1]) {
+--- a/runner/cyc/hw_internal.h
++++ b/runner/cyc/hw_internal.h
+@@ -466,12 +466,17 @@
+ void    apu_write(uint16_t addr, uint8_t value);
+ /* Reads decoded by the CPU's address bus (see hw_bus_read): $4015 returns
+  * the internal bus it drives; a controller read returns the port's data bit
+  * (D0) and clocks the shift register. */
+ uint8_t apu_read_status(void);
+ uint8_t apu_read_controller(int port);
++/* The controller ports' latch and shift, one CPU cycle's worth. apu_cycle()
++ * carries the same logic inside the APU clock; this entry is for the extra
++ * blank scanlines, where that clock is frozen on purpose but the pad must
++ * still answer (see hw_apu.c). */
++void    apu_controller_cycle(void);
+ bool    hw_oam_dma_active(void);
+ 
+ /* DMAs, in CPU cycle order. */
+ bool    dma_wants_cycle(void);
+ void    dma_cycle(void);
+ void    dma_end_of_cycle(void);
+--- a/runner/cyc/hw_machine.c
++++ b/runner/cyc/hw_machine.c
+@@ -50,12 +50,13 @@
+ CycRamInit cyc_ram_init = CYC_RAM_PATTERN;
+ 
+ static uint32_t frame_argb[256 * 240];
+ static void clock_cpu_devices(void)
+ {
+     if (!hw_extra_timing.active) apu_cycle();
++    else apu_controller_cycle();   /* the pad is console hardware, not audio */
+ }
+ 
+ /* ------------------------------------------------------------------------- */
+ /* Master clock                                                              */
+ /* ------------------------------------------------------------------------- */
+ 

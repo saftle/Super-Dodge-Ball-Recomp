@@ -735,7 +735,7 @@ by content.
 | [`tools/release/`](tools/release/) | The release recipe: the per-platform builds, the packager, the AppImage, the Flatpak manifest, and the box art |
 | [`tools/release/release.sh`](tools/release/release.sh) | **The release, in one command** — builds all four artifacts, gates them, verifies them and publishes them. The ROM never leaves the machine that owns it |
 | [`NOTICE.md`](NOTICE.md) · [`LICENSE.md`](LICENSE.md) | Attribution for everything this is built on, and the licence |
-| `external/nesrecomp/` | Pinned engine submodule (`e8091c8`); the working tree carries the five active patches (applied by `setup.sh`, never committed in) — see [`patches/README.md`](patches/README.md) |
+| `external/nesrecomp/` | Pinned engine submodule (`e8091c8`); the working tree carries the six active patches (applied by `setup.sh`, never committed in) — see [`patches/README.md`](patches/README.md) |
 | `external/recomp-ui/` | Pinned launcher and in-game menu |
 | `external/mesence/` | MesenCE, the reference emulator |
 | `tools/` | Measurement harnesses — see [verification](#verification) — and the release recipe in [`tools/release/`](tools/release/) |
@@ -773,7 +773,7 @@ Super Dodge Ball Recomp/
 │   ├── super-dodge-ball.crt/1.0.0/manifest.toml
 │   └── super-dodge-ball.upscaler/1.0.0/manifest.toml
 ├── external/
-│   ├── nesrecomp/                 # engine (pinned submodule; working tree carries the five active patches)
+│   ├── nesrecomp/                 # engine (pinned submodule; working tree carries the six active patches)
 │   ├── recomp-ui/                 # launcher + in-game menu (pinned submodule)
 │   ├── mesence/                   # MesenCE (pinned submodule; binary fetched at setup)
 │   └── nes-test-roms/             # blargg suite (gitignored, via setup.sh)

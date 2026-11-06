@@ -793,6 +793,11 @@ static uint8_t s_prev_cursor;          /* previous capture's cursor value */
 static int s_list_lost;                /* lists that hit the backstop */
 static int s_saw_reset;              /* a capture saw the cursor at slot 1 */
 static int s_captured;              /* a hook fired this frame */
+/* A build boundary was crossed this frame: sdb_publish() moved the finished
+ * list to `s_done`, and the new build is still being assembled. The present is
+ * after the whole frame's captures, so on this frame `s_build` is the new,
+ * incomplete list and `s_done` is the one the picture should show. */
+static int s_restarted;
 static int s_culled_restored;       /* objects put back on the display list */
 static long s_done_frame = -100;    /* frame the published list was finished */
 static int s_cap_run;                /* consecutive frames with captures */
@@ -958,6 +963,7 @@ static void sdb_publish(void)
     memcpy(s_done, s_build, (size_t)s_build_count * sizeof(SdbSprite));
     s_done_count = s_build_count;
     s_done_frame = s_frame;
+    s_restarted = 1;
 }
 
 /* One OAM slot copied into the list being assembled. Slots the game hid
@@ -3055,26 +3061,38 @@ static const uint32_t *sdb_present_base(void *ctx, int *width, int *height)
      * actually holds. */
     int run = s_captured ? s_cap_run + 1 : 0;   /* includes this frame */
     int fresh = (s_frame - s_done_frame) <= 1;
-    int stale = run == 1 && fresh && s_done_count;
+    /* A build takes two frames HERE TOO. `run == 1` only recognises the first
+     * frame of a build when the previous frame had no captures at all; on the
+     * character-select screen the game emits on every frame, so the run never
+     * resets and `s_build` is presented half-assembled on the first frame of
+     * every build. Measured there: builds split 40 + 8, the 8 arriving second
+     * are one character, and that character vanished on every other frame --
+     * the non-stop flicker the epoch gate alone did not remove. `s_restarted`
+     * is the boundary itself: set by sdb_publish() when the game starts the
+     * next list, so it is exactly "this present would show a half-built list".
+     * The second frame of the build has no boundary and presents `s_build`
+     * whole, which is why this stays a one-frame fallback and not a permanent
+     * one-build delay. */
+    int stale = (run == 1 || s_restarted) && fresh && s_done_count;
     const SdbSprite *list = stale ? s_done : s_build;
     int count = stale ? s_done_count : s_build_count;
 
-    /* THE CHR EPOCH, ON THE PUBLISHED LIST.
+    /* THE CHR EPOCH AND THE CLEARED-PAGE FILTER APPLY TO THE STALE PUBLISHED
+     * LIST ONLY. Both exist to police the list that is one build behind the
+     * picture: the epoch filter refuses tile indices the live CHR bank no
+     * longer means, and the page-clear filter refuses to repaint a screen the
+     * game has moved on from. Neither means anything for the build the game is
+     * emitting THIS frame -- that list is authoritative, and a momentarily
+     * cleared OAM (the DMA is already filling the next build while the current
+     * frame's sprites are still on screen) is not a screen transition.
      *
-     * The published list is one build behind on purpose, and every entry was
-     * captured at an OAM-emit site stamped with the CHR context of that
-     * moment. Entries under an older epoch hold tile indices the live bank
-     * does not mean and would garble -- measured on the played 16:9 session,
-     * at frame 1509 the published list still held the old bank's ball tiles
-     * ($C4/$C6 pair) while live OAM had already moved to the new bank, and
-     * the ball region painted the old indices over the machine's own picture.
-     *
-     * Only stale entries are refused; whatever the guest captured on the
-     * current bank presents as usual, so the transition is the machine's own
-     * one-frame bank change and nothing more. The machine's own transient
-     * (its OAM still holds old-bank indices for a frame or two, and it paints
-     * them) is authentic guest behaviour and is left exactly as it is. */
-    {
+     * Measured on the Bean Ball character-select screen with the flicker mod
+     * on: the game's two-frame emission cadence leaves the live OAM clear and
+     * the CHR fingerprint mid-juggle on the first frame of a build, so gating
+     * these on the current build retired all 48 entries and the characters
+     * vanished for that frame -- the non-stop flicker. With the gate the build
+     * presents as the game emitted it. */
+    if (stale) {
         uint16_t chr = sdb_chr_epoch();
         int before = count;
         int kept = 0;
@@ -3089,12 +3107,19 @@ static const uint32_t *sdb_present_base(void *ctx, int *width, int *height)
             }
         }
         if (kept != before) s_chr_list_dropped += before - kept;
-        if (before && !kept) {
-            /* THE WHOLE LIST IS STALE: the machine is scrapping every sprite
-             * and re-emitting on the new bank. Replacing the native columns
-             * with an empty sprite layer would punch the sprites out of the
-             * picture for the rebuild's length, so stand the mod's own layer
-             * down for this frame and present the machine's picture instead.
+        if (kept != before) {
+            /* ANY ENTRY OFF THE LIVE BANK STANDS THE WHOLE LAYER DOWN. The
+             * published list is one build behind, and a build is not one frame
+             * long: one that starts late in frame N finishes early in N+1 can
+             * hold 32 entries captured under the old bank and 16 under the
+             * new. Presenting only the kept 16 drew one row of characters and
+             * left the other two blank for that frame (measured on the Bean
+             * Ball character select: 16 of 48 entries kept, 2 of 6 characters
+             * on screen). The machine's own picture has both halves right --
+             * the PPU painted each scanline with the bank live for it -- so it
+             * is the source for this frame. Replacing the native columns with
+             * an empty sprite layer would punch them out instead, which is why
+             * this stands the mod's layer down rather than drawing nothing.
              * In stock width that is `NULL` (the engine buffer); on a wide
              * canvas it is the compositor's output, whose native 256 hold the
              * machine's own sprites by contract. */
@@ -3104,17 +3129,52 @@ static const uint32_t *sdb_present_base(void *ctx, int *width, int *height)
             list = s_pub;
             count = kept;
         }
+
+        /* A cleared page means there is nothing to recover, so present nothing.
+         * See sdb_page_clear. Counted per frame for the trace, because a rule
+         * that never fires and a rule that is not there look the same from the
+         * outside. */
+        s_retired_frame = 0;
+        if (count && sdb_page_clear()) {
+            s_retired_frame = count;
+            s_retired_total += count;
+            count = 0;
+        }
+    } else {
+        s_retired_frame = 0;
     }
 
-    /* A cleared page means there is nothing to recover, so present nothing. See
-     * sdb_page_clear. Counted per frame for the trace, because a rule that never
-     * fires and a rule that is not there look the same from the outside. */
-    s_retired_frame = 0;
-    if (count && sdb_page_clear()) {
-        s_retired_frame = count;
-        s_retired_total += count;
-        count = 0;
+    /* A list can also span a CHR switch. Builds are not one frame long here:
+     * measured on the Bean Ball character select, a build that started late in
+     * frame N finishes early in N+1, so its entries carry two epochs -- 32
+     * captured under the old bank, 16 under the new. Repainting those 32 from
+     * their stored tile indices with the live bank draws whatever the same
+     * indices mean now, which on the select screen is nothing: the middle and
+     * bottom rows of characters vanished on exactly those frames (measured,
+     * 1644 pixels against stock at frame 186).
+     *
+     * The machine's own picture is the only correct source for such a frame:
+     * the PPU painted each scanline with the bank that was live for it, so it
+     * already has both halves right. So do not repaint a list that spans a
+     * switch; present the machine's picture. This is not the "whole list is
+     * stale" case above -- that is about the published list being a build old,
+     * this is about one list being two banks wide. */
+    if (redraw && count) {
+        uint16_t chr = sdb_chr_epoch();
+        for (int i = 0; i < count; i++) {
+            if (list[i].epoch != chr) {
+                if (SDB_CAP_TRACE)
+                    fprintf(stderr, "sdbE f=%ld presented list spans a CHR switch "
+                                    "(entry %d is epoch %u, live %u); presenting "
+                                    "the machine picture\n",
+                            s_frame, i, (unsigned)list[i].epoch, (unsigned)chr);
+                count = 0;
+                redraw = 0;
+                break;
+            }
+        }
     }
+
     if (s_trace)
         fprintf(stderr, "sdbq f=%ld n=%d ret=%d hid=%d\n", s_frame,
                 s_retired_frame ? s_retired_frame : count, s_retired_frame, s_hidden_slots);
@@ -3645,6 +3705,7 @@ static void sdb_frame_begin(void *ctx)
     s_frame++;
     s_cap_run = s_captured ? s_cap_run + 1 : 0;
     s_captured = 0;
+    s_restarted = 0;
     s_overflow = 0;
     s_build_peak = 0;
     s_saw_reset = 0;

@@ -167,9 +167,28 @@ objects; the flicker mod's published list), and the mapper remaps CHR under them
 1507 — research §40). Every stored tile index carries a **CHR epoch**
 (`sdb_chr_sample`, one fingerprint of 64 CHR samples per frame at frame begin);
 consumers refuse a part or entry whose epoch is dead — frame-begin retires
-stale parts outright, and when the whole published list dies the mod stands its
-own layer down and presents the machine's picture. The machine's own transient
+stale parts outright, and when the published list dies the mod stands its own
+layer down and presents the machine's picture. The machine's own transient
 garble at a bank switch is authentic guest behaviour and stays.
+
+**A list is not one bank wide.** Refusing only the *dead* entries is not
+enough: a build straddles the switch. Measured on Bean Ball's SELECT PLAYERS
+screen, a build that starts late in frame N finishes early in N+1 with 32
+entries under the old bank and 16 under the new. Keeping only the 16 drew one
+row of six characters and left the other two rows blank for that frame
+(1644 pixels against stock at frame 186). So **any** entry off the live bank
+now stands the whole layer down, partial keep included, and the frame presents
+the machine's picture — the PPU painted each scanline with the bank live for
+it, so that picture has both halves right. The same test covers the fresh list:
+a build that spans a switch is that list, and its old-bank half cannot be
+repainted either.
+
+**A build boundary is not "the previous frame had no captures".** The
+character-select screen emits every frame, so the capture run never resets and
+`run == 1` missed the boundary: builds split 40 + 8, the 8 were one character,
+and that character vanished every other frame. `sdb_publish()` now records the
+boundary itself (`s_restarted`), which is what the present tests; the second
+frame of a build has no boundary and presents the new list whole.
 
 ## Court input timings, measured — and input aimed earlier is silently dropped
 
@@ -237,6 +256,16 @@ margin changes with a pre/post comparison of two builds.**
   sprites three ways (64-sprite budget with a bail at `$84B6`; an object culling
   gate on `$43 & $70 == $20`; two emitter shapes no cursor bump sees). Full
   analysis: research §2, §2.1.
+- **The controller port is console hardware, not audio.** `apu_cycle()` carried
+  the pad's strobe latch and shift register, and the extra blank scanlines of
+  the PPU overclock freeze that clock on purpose. A pad poll that lands in the
+  added window (an overclocked CPU gets there sooner) then reads one bit
+  sixteen times: measured, sixteen 1s, `$F5=0xEF`, and Bean Ball's SELECT
+  PLAYERS started by itself on both cartridges. `apu_controller_cycle()` is the
+  controller half, clocked from `clock_cpu_devices()` whenever
+  `hw_extra_timing.active`; `apu_cycle()` is unchanged, so stock timing cannot
+  move. Patch 006. Any future clock that freezes the APU has to say what
+  happens to the pad.
 
 ## Current constraints (`src/game.toml`)
 
@@ -251,7 +280,7 @@ margin changes with a pre/post comparison of two builds.**
 - No `sram_map` (no-battery MMC1 has no SRAM code).
 - The demo system is not a replacement for the TAS tools (plan.md item 26).
 - The nesrecomp submodule tracks pristine `origin/master`; the working tree
-  carries exactly the five active patches, applied by `setup.sh` and never
+  carries exactly the six active patches, applied by `setup.sh` and never
   committed in. Any dirt beyond those is yours. When the pin moves, re-roll the
   patches against the new base and verify with plain `git apply` — a failed
   `git apply --check` is skipped silently.

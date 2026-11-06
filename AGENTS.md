@@ -21,7 +21,7 @@ USA original and **Nekketsu Koukou Dodgeball-bu** (`SDB_ROM=jp ./build_and_run_j
 - **Other units**: `sdb_cheats.c` (the one that writes guest RAM),
   `sdb_text.c` (JP build's fan English translation),
   `sdb_demo.c` (replay capture), `sdb_diorama.c`, `sdb_display.c` + scalers.
-- **Engine**: submodule pinned to upstream master carrying exactly five additive
+- **Engine**: submodule pinned to upstream master carrying exactly six additive
   patches (`patches/`; applied by `setup.sh`, never committed in).
 
 ## Run it

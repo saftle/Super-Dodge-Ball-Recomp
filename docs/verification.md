@@ -62,6 +62,14 @@ Gates:
 2. **Flicker gone** — pick a character's on-screen box, count non-background pixels per frame:
    stdev must fall well under stock's. Truncation 8.7 → ≤1; culling (Enemy B, frames 700-909)
    55.0 → 16.6, with **0** frames at stock's culled value.
+   **The roster screen is the sharpest case** (`tas/vectors/sdb_beanball.input`, USA; the JP
+   vector reaches the same screen at 652): all six character boxes must hold ink on every
+   presented frame from 186 on (the JP vector from 658), and no frame may carry more than
+   200 pixels fewer than stock (or than the OC-only run when the overclock is on). Before
+   the fix the screen flickered on every other frame: a half-built list lost one character
+   (40 + 8 builds), and a list spanning a CHR switch lost two rows. `<stock>__NNNNN.png`
+   and `<mod>__NNNNN.png` at `--present-every 1` are enough; the six boxes are at
+   y87/135/183, x104 and x208, 16×32 each.
 3. **No new artefacts** — inside the affected character's box the mod matches stock where
    stock drew him (frame 866: 0 differing pixels in B's box). Whole-frame sameness is NOT
    the gate: the culling fix shifts guest timing, so blink-phase elements (menu cursor,
@@ -94,6 +102,38 @@ concurrent runs (e.g. a `--miss-log` run beside a mod run) can leave the feature
 false`, and the whole run silently goes native. Never overlap runs that share a mods dir.
 
 **The TAS gate is not currently trustworthy.** Super Dodge Ball is a random game, so a fixed input schedule does not reproduce the same run: RNG divergence between the cycle backend and Mesen puts the two sides on different paths, and a red `diff_tas.py` may be that rather than a real defect. Until pre-seeding exists (pin both sides to the same RNG state before frame 0), treat TAS diffs as advisory — investigate the first divergent frame, don't assume a regression. Blargg is unaffected and remains the real engine gate.
+
+## Verifying the PPU overclock
+
+The extra scanlines sit at PPU line 240, between the visible picture and the NMI.
+The CPU keeps running there; the APU clock (and with it the controller shift
+register) is deliberately frozen. Two gates, both headless (`--ram-init zeros`),
+both cartridges:
+
+```bash
+# USA: the vector reaches SELECT PLAYERS at frame 175 and holds no key after 179.
+./build-cycle/nes_game ROM --input tas/vectors/sdb_beanball.input --ram-init zeros \
+  --ppu-overclock 262 --frames 300 --frame-log tmp/oc/frame.log --present-out tmp/oc/p_%05d.png --present-every 1
+# Japan: the same screen is reached at frame 652.
+./build-jp/nes_game JP_ROM --input tas/vectors/sdb_jp_beanball.input --ram-init zeros \
+  --ppu-overclock 262 --frames 1100 --frame-log tmp/oc/frame.log --present-out tmp/oc/p_%05d.png --present-every 1
+```
+
+1. **No spurious input.** `$06B2` must stay `0x00` and `$F5` must not become
+   `0xEF` while the screen is waiting: USA through frame 300, Japan through
+   frame 1000 (the vector's real START is at 998). This is the pad-in-the-extra-
+   window bug (Known Issues, patch 006); the pre-fix signature was `$06B2=0x80`
+   at frame 185 (USA) / 659 (Japan) with `$F5=0xEF`.
+2. **A real press still lands.** Hold A over frames 198–220 and `$06B2` must
+   become `0x80` with `$F5=0x80` (USA, frame ~201); stock does it at ~205.
+   In Japan the vector's START at 998 does it at ~1003; stock at ~1004. The
+   game loop runs slightly ahead under the overclock, so compare the *event*,
+   not the frame number.
+
+Pixels are not the gate — the menu cursor blinks and the group's loop runs
+faster. `$06B2`/`$F5` decide. At stock timing (`--ppu-overclock 0`, or no flag)
+the controller path is untouched: `apu_cycle()` is the only clock and patch 006
+is a no-op.
 
 ## Verifying the widescreen mod
 

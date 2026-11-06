@@ -886,13 +886,15 @@ annotations from there).
 ## 10. NESRecomp Submodule Status
 
 **Tracks `mstan/nesrecomp` `origin/master` (currently `e8091c8`), pinned.** The
-checked-out tree is **dirty by design**: `setup.sh` applies the five active
+checked-out tree is **dirty by design**: `setup.sh` applies the six active
 patches after checkout — `001-voxel-screen-sprite-shadows-toggle`,
 `002-voxel-screen-keep-sprite-pixels` (both opt-in profile fields for the
 diorama), `003-band-limited-audio` (an opt-in synthesis mode, legacy default;
-§37), `004-game-ui-overlay` (the demo system's replay browser) and
+§37), `004-game-ui-overlay` (the demo system's replay browser),
 `005-launcher-language` (the launcher's `Language` row for the Japanese build's
-English mode; §42). The three it
+English mode; §42) and `006-controller-clock-during-extra-scanlines` (the
+controller is clocked during the extra blank scanlines of the PPU overclock;
+§43). The three it
 used to carry — 006 PPU-overclock MMC1, 007 window VSync, 008
 ROM read substitution — all landed upstream (PRs #66, #67, #69; see
 `patches/README.md` for what upstream changed while taking them); archived
@@ -920,7 +922,7 @@ backend this project plays on. The full attribution is in `NOTICE.md`.
 
 ## 11. Current Project Build State
 
-- **nesrecomp submodule**: `mstan/nesrecomp` `e8091c8` (origin/master), pinned; the working tree carries the five active patches (`patches/001`–`005`) and nothing else — see §10, §37
+- **nesrecomp submodule**: `mstan/nesrecomp` `e8091c8` (origin/master), pinned; the working tree carries the six active patches (`patches/001`–`006`) and nothing else — see §10, §37
 - **Game project**: repo-root `CMakeLists.txt` (adds `CXX`/`MODS`/`GAME_ID`/`HOST_EXTRAS`); builds `build-cycle/nes_game`
 - **Generated C code**: `build-cycle/cycle-nes_game/<rev>/generated/game_cyc*.c`, gitignored, one revision dir per ROM/config revision
 - **Builds**: `build-cycle/` only (the legacy `build/` and `build-diag/` are gone with the legacy runner)
@@ -6737,3 +6739,77 @@ not a plan.
   before the sidecar change.
 
 The plan item is `docs/plan.md` 27 and is now complete.
+
+## 43. The Bean Ball select screens: an overclocked pad, and a half-built list
+
+Two defects, both in the Bean Ball menus, both on both cartridges. The vectors
+are `tas/vectors/sdb_beanball.input` (USA) and `tas/vectors/sdb_jp_beanball.input`
+(Japan — the select screen is reached at frame 652). Neither is a game bug;
+both are in the recomp's presentation/clocking.
+
+### The overclock advanced the menu by itself
+
+**The symptom.** With the PPU overclock on, the SELECT PLAYERS screen started
+the match by itself at frame 185 (USA) and frame 659 (Japan), with no key
+held. Stock held the screen indefinitely.
+
+**The mechanism.** `cyc_set_extra_scanlines()` inserts the added blank scanlines
+at PPU line 240, between the visible picture and the NMI. `clock_cpu_devices()`
+deliberately skips `apu_cycle()` while they are active, so the audio clock
+stays frozen. The controller's strobe latch and shift register live inside the
+APU struct and were clocked by the same call, so they froze too. A pad poll
+landing in the added window — a CPU with four times the frame's cycles reaches
+it sooner — read the same bit sixteen times. Measured: sixteen 1s, `$F5`
+became `$EF` (bit 7 = A), the transition routine ran (`$06B2=0x80`), and
+`$069E` started cycling. Stock never did it because there is no added window.
+
+**The fix** is engine patch 006: `apu_controller_cycle()`, the controller half
+of `apu_cycle()` with no APU work, called from `clock_cpu_devices()` when
+`hw_extra_timing.active`. `apu_cycle()` is unchanged, and stock timing never
+sets `hw_extra_timing.active`, so no stock behaviour can move. A real A press
+still lands: USA with A held at 198–220 starts at frame 201 (`$06B2=0x80`,
+`$F5=0x80`); Japan's real START at 998 starts at frame 1003; stock does 205 /
+1004. JP `$06B2` stays `0x00` through frame 1000 on both paths.
+
+### The roster flickered forever
+
+**The symptom.** With the character-flicker mod on, the six characters on the
+select screen blinked on every other frame. With the overclock also on, the
+screen skipped menu items (the same frozen-pad bug) and the roster glitched.
+
+**Two presentation rules, both wrong, both measured.**
+
+1. **"Still in progress" was keyed on the capture run, not the boundary.**
+   `s_cap_run` resets only on a frame with no captures, and this screen emits
+   every frame, so `run == 1` missed the first frame of every build. Builds
+   split **40 + 8**, and the 8 were one character (the emitters refresh the
+   first 40, then the last 8 arrive); that character vanished on every other
+   frame. `sdb_publish()` now records the boundary itself (`s_restarted`), and
+   that is what the present tests. The second frame of a build has no boundary
+   and presents the new list whole.
+2. **A list is not one CHR bank wide.** A build can straddle a bank switch:
+   measured there, 32 entries under the old bank, 16 under the new. The
+   published-list epoch filter kept only the 16, which drew one row of six
+   characters and left the other two rows blank — 1644 pixels against stock at
+   frame 186. An epoch dead entry used to stand the layer down only when *all*
+   entries were dead; now **any** entry off the live bank stands the layer
+   down (partial keep included), and the frame presents the machine's picture.
+   The reason is the same one §40 recorded: the PPU painted each scanline with
+   the bank live for it, so the machine's own frame has both halves right and
+   the stored tiles are not something an already-painted scanline can use. The
+   same test covers the fresh list. The epoch and page-clear filters now police
+   only the one-build-old published list, never the build being emitted.
+
+**The gate.** All six character boxes (y87/135/183 × x104/x208, 16×32) must
+hold ink on every presented frame from 186 (USA) / 658 (JP), and no frame may
+carry more than 200 pixels fewer than stock (or than the OC-only run with the
+overclock on). USA: 0 offending frames over 186–340 with the roster on screen,
+0 over 760; Japan: 0 over 1100; OC+flicker identical to OC-only on camera in
+the 650–720 select window.
+
+**Guest state, recorded not gated.** The JP flicker run diverges from stock in
+76 bytes from frame 1017 (match object state, after the transition at 1003/1004);
+the US run is byte-identical over 760 frames. A pre-switch control run shows
+the same 76 frames, so this is not a regression: the culling half makes the
+guest emit sprites it dropped, and guest state is not a pass/fail gate for it
+(see verification.md). The select screen itself is byte-stable on both builds.

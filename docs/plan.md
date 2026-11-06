@@ -96,7 +96,9 @@ keyed to the original plan item number. Brief status:
   `docs/diorama.md`.
 - **6** Patch 006 gates — landed upstream as PR #66.
 - **7** PPU overclocking — shipped (`super-dodge-ball.ppu-overclock`, opt-in).
-  Rationale: research §23.
+  Rationale: research §23. Select-screen defects fixed: patch 006 (controller
+  clock during the extra scanlines, research §43) and the flicker mod's
+  character-select cadence (research §43).
 - **8** VSync — shipped as launcher Graphics setting. Rationale: research §24.
 - **9** Picture filters — shipped (`super-dodge-ball.crt`, `super-dodge-ball.upscaler`,
   both opt-in). Rationale: research §38.

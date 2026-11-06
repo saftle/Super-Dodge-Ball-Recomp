@@ -21,7 +21,7 @@ Rules:
 
 ## Active patches
 
-Five. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
+Six. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
 **strict no-ops for every other profile**: a zero-initialized profile behaves
 exactly as it did before, because each new field is an *opt-in* and never an
 opt-out. (That is the whole discipline: a new flag must default to the old
@@ -29,6 +29,10 @@ behaviour, or it is a silent change for everyone who has not heard of it.
 Patch 001 was first written as a positive `sprite_shadows` flag, which
 would have turned the shadows *off* for every profile that did not set it —
 the same question, asked at the wrong level.)
+
+The numbering is the filename order of the active series. `006`–`008` were the
+filenames of patches that landed upstream and were removed (PRs #66, #67, #69 —
+see the table below); 006 is reused by the controller-clock patch.
 
 **003 is the audio synthesizer** and follows the same rule at the engine API
 instead of the profile: `CYC_AUDIO_SYNTH_LEGACY` stays the default, so any game
@@ -43,6 +47,12 @@ as before — the render guard and the menu/nav checks all short-circuit on NULL
 language list unless the game asks for one, so a game that does not set
 `gi.language_labels`/`gi.num_languages` draws no Language row and writes no
 new config key.
+
+**006 clocks the controller ports during the extra blank scanlines** and is a
+strict no-op at stock timing: `apu_controller_cycle()` is only called from
+`clock_cpu_devices()` when `hw_extra_timing.active`, a flag that is never set
+unless the game asked for extra scanlines. At stock timing the APU clock is the
+only clock, exactly as before.
 
 ### 001-voxel-screen-sprite-shadows-toggle
 
@@ -221,6 +231,52 @@ key or code path reads. A game that does not localize is byte-identical.
 **Heading for upstream.** A generic localization carrier for the cycle host's
 launcher: one settings field, one config key, one `setenv` hand-off. The
 launcher side already exists in recomp-ui and is not touched by this patch.
+
+### 006-controller-clock-during-extra-scanlines
+
+**What.** One function, `apu_controller_cycle()`, in `hw_apu.c`, one prototype
+in `hw_internal.h`, and a one-line `else` in `clock_cpu_devices()`
+(`hw_machine.c`): when the extra blank scanlines are active, clock the
+controller ports' latch and shift register instead of leaving them frozen with
+the audio clock. The function is the controller half of `apu_cycle()` — the
+strobe latch and the per-read shift — with no APU or audio work.
+
+**Why.** `cyc_set_extra_scanlines()` inserts the added lines at PPU scanline
+240, and `clock_cpu_devices()` deliberately skips `apu_cycle()` while they are
+active so the audio clock stays frozen. The controller shift register lives in
+the APU struct and was clocked by the same call, so it froze too. A game whose
+pad poll lands in that window then reads the same bit sixteen times. Measured
+on Super Dodge Ball's Bean Ball SELECT PLAYERS screen: the poll returned
+sixteen 1s, `$F5` became `$EF` (a spurious A press), the cursor row advanced to
+8, and the match started around frame 191 where stock stays on the screen
+indefinitely. The same run on the Japanese cartridge diverged at frame 659.
+The extra window is precisely where an overclocked CPU has spare time to
+poll, so this is not a corner case for a game that is fast enough.
+
+**Blast radius.** `apu_controller_cycle()` is byte-for-byte the controller
+branch of `apu_cycle()`; nothing calls it unless `hw_extra_timing.active` is
+set, which `cyc_set_extra_scanlines()` only allows for a non-zero request on an
+MMC1/MMC3 cartridge. At stock timing `apu_cycle()` runs exactly as before, so
+no game's machine state can move. The APU's audio path is untouched
+(`apu_cycle()` is unchanged), so the frozen-audio contract of the extra lines
+still holds.
+
+**Evidence.** `tas/vectors/sdb_beanball.input` (USA) and
+`tas/vectors/sdb_jp_beanball.input` (Japan), headless, `--ram-init zeros`:
+
+- Pre-fix OC: USA `$06B2=0x80` at frame 185 with `$F5=0xEF`; JP `$06B2=0x80`
+  at frame 659 with `$F5=0xEF`.
+- Post-fix OC: neither vector leaves SELECT PLAYERS without input; a real A
+  held at frames 198–220 starts the match at frame 201 (USA) and the real START
+  at 998 starts it at frame 1003 (Japan), as stock does at 205 / 1004.
+- `--present-out` frame counts: stock and OC both hold the screen
+  (roughly 4140–4215 non-background pixels), no blanked frame.
+
+**Heading for upstream.** Console hardware, not audio: the pad's 4021 is
+clocked by the CPU's own reads, while the APU timer is the only thing the extra
+lines are meant to freeze. The natural upstream shape is to split the
+controller clock out of `apu_cycle()` and call it on both paths, which is what
+this patch does.
 
 ## Example commit messages (if upstreamed)
 
