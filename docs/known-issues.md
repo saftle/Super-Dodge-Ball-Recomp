@@ -151,6 +151,23 @@ input timing. This is a measurement of the divergence, not an explanation of it.
 - **A `state.toml` naming a feature this build does not have hard-fails the
   whole catalog.** Delete it and let the launcher rewrite it.
 
+## The Windows gate's launcher check cannot pass on this machine
+
+`tools/release/gate-mingw.sh` gate 5, "the launcher opens", needs a GL context
+under Xvfb. This machine's Xvfb cannot make one: the launcher prints its SDL
+runtime line and then dies with `X_GLXCreateContext ... BadValue`, and
+`DISPLAY=:98 glxinfo` fails with the same error, so it is the X server's GL
+stack rather than the binary. Gates 1–4 still run and pass — including the one
+that matters, the guest state byte-identical to the Linux build over 3000
+frames — so a release built here is verified up to the launcher window, and the
+notes should not claim the fifth gate. A release built where GLX works gets all
+five.
+
+That check used to run the executable by `${WIN_EXE}` with the *copy's*
+directory as the cwd, so a relative `--build-dir` pointed at a path that did not
+exist from there and Wine answered `failed to open ... c0000135` — which reads
+like a binary missing a DLL. It now runs the copy it made.
+
 ## A path with a space breaks an unquoted expansion
 
 This repository's own path contains one: `/home/alex/Documents/Super Dodgeball

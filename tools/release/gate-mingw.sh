@@ -277,8 +277,12 @@ else
     # It wants SDL's DEFAULT driver, which for a Windows build is "windows"
     # (Wine's win32 layer draws it on X11 underneath). Naming "x11" is
     # wrong: a Windows SDL2 has no x11 driver to name.
+    # Run the COPY, not ${WIN_EXE}: the run happens with the copy's directory
+    # as the cwd, so a relative --build-dir left ${WIN_EXE} pointing at a path
+    # that does not exist from there, and Wine answered "failed to open ...
+    # c0000135" -- which reads like a binary missing a DLL, not like a path.
     ( cd "${RUN_DIR}" && env -u SDL_VIDEODRIVER DISPLAY="${XVFB_DISPLAY}" \
-        "${WINE_BIN}" "${WIN_EXE}" "${ROM}" \
+        "${WINE_BIN}" "${RUN_DIR}/$(basename "${WIN_EXE}")" "${ROM}" \
         > "${WORK}/launcher.log" 2>&1 ) &
     WINE_PID=$!
     # Poll for the window rather than sleeping a fixed time: the launcher
