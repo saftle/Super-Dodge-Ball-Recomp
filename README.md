@@ -65,7 +65,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 | **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 · JP build verified the same way (600 frames, plus all five widescreen gates) |
 | **Mods** | 6, all **off by default** — flicker removal, widescreen (with margin sprites), PPU overclocking, diorama, CRT/composite, upscaler |
 | **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
-| **Engine patches** | 5 — two opt-in diorama profile flags, the opt-in band-limited audio synthesizer, the game-UI overlay hook, and the launcher's Language row. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
+| **Engine patches** | 6 — two opt-in diorama profile flags, the opt-in band-limited audio synthesizer, the game-UI overlay hook, the launcher's Language row, and the controller clock during the extra blank scanlines. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
 | **Language** | the Japanese build ships a **fan-made English translation** — now complete for every text screen, in both the story mode and the two-player menus; only the title logo and the game's baked-in graphics stay Japanese. It is the only English the Japanese cartridge has ever had ([Language](#language-japanese-build-only)). Opt-in, default Japanese |
 | **Open bugs** | none known — one gate caveat below |
 
@@ -803,10 +803,11 @@ Super Dodge Ball Recomp/
 ├── build-release/                 # the release build (gitignored)
 ├── release/                       # the staged archives (gitignored)
 ├── patches/                       # the mechanism for an engine change awaiting
-│                                  #   upstream (five active: 001/002 profile
+│                                  #   upstream (six active: 001/002 profile
 │                                  #   flags, 003 band-limited audio,
 │                                  #   004 game-UI overlay hook,
-│                                  #   005 the launcher's Language row)
+│                                  #   005 the launcher's Language row,
+│                                  #   006 the controller clock)
 ├── docs/                          # developer docs — see docs/README.md
 │   ├── README.md                  # docs index: current vs historical
 │   ├── diorama.md                 # diorama (2.5D) mod plan & profile

@@ -341,10 +341,18 @@ tools/release/release.sh --cartridge jp     # Nekketsu Koukou Dodgeball-bu (Japa
 
 `--cartridge` sets the ROM, the recompiler config, the SHA-1 the preflight
 checks, the game name and the ROM name and hashes the README prints. The
-archives carry the cartridge in their name, so a JP release is
-`super-dodge-ball-recomp-<v>-…` and a Japanese release is
-`nekketsu-koukou-dodgeball-bu-<v>-…`, so a Japanese release is never confused
+archives carry the cartridge in their name, so a USA archive is
+`super-dodge-ball-recomp-<v>-…` and a Japanese one is
+`nekketsu-koukou-dodgeball-bu-<v>-…`, so a Japanese archive is never confused
 with a USA one.
+
+**One release, both cartridges.** By default the release carries all eight
+archives — four per cartridge — on a single page, under one tag (`v<version>`),
+with one notes file whose download sections are per cartridge. A player owns one
+cartridge and picks from one page rather than discovering a second release; the
+binaries still refuse each other's ROM, so the page has to say which is which
+and the notes do. `--cartridge TAG` builds one alone, for a cartridge-only
+release.
 
 | flag | what it does |
 |---|---|
@@ -354,7 +362,7 @@ with a USA one.
 | `--skip-gate` | do not run the Windows build's five gates. The release notes say so |
 | `--skip-flatpak` | do not build the Flatpak. The release notes say so |
 | `--version V` | the version to build (default: the `VERSION` file) |
-| `--tag T` | the tag to use (default: `v<version>` for the USA, `v<version>-jp` for Japan, so it cannot disagree with `VERSION`) |
+| `--tag T` | the tag to use (default: `v<version>`, so it cannot disagree with `VERSION`). One tag covers both cartridges |
 | `--out DIR` | where the artifacts go (default: `release/`) |
 | `--jobs N` | parallelism |
 
@@ -378,7 +386,7 @@ are in "The ROM never leaves this machine" above: a CI build would need the
 ROM in GitHub's secret store, and the cross build means the Windows artifact
 builds here anyway.
 
-The four artifacts, one set per cartridge:
+The four artifacts, one set per cartridge, all on one release:
 
 | Cartridge | Artifact name pattern | Platform | Dependencies |
 |---|---|---|---|
@@ -394,12 +402,12 @@ ZIP carries SDL2.dll and is statically linked against the mingw runtime.
 | step | what it is for |
 |---|---|
 | **preflight** | the tree is **clean**, the tag agrees with `VERSION`, the ROM is the right cartridge, the cross compiler is installed, `gh` is authenticated |
-| **build** | Linux, then the Windows cross build, then the AppImage and the Flatpak |
+| **build** | Linux, then the Windows cross build, then the AppImage and the Flatpak, per cartridge |
 | **gate** | the Windows build's **five gates**, before the ZIP is made |
 | **package** | the tarball and the ZIP, each through the guard that refuses a ROM |
 | **verify** | HEAD has not moved and the tree is still clean, so the artifacts are this commit; and **no artifact carries a ROM** |
-| **notes** | `release/RELEASE-NOTES.md`, with the artifact table and the checksums |
-| **publish** | the tag, the release and the assets — and then a check that the release really has the four assets |
+| **notes** | `release/RELEASE-NOTES.md` — one file, a section per cartridge, with the artifact tables and the checksums |
+| **publish** | the tag, the release and **all** the assets — and then a check that the release really has them |
 
 **The ROM check looks inside all four artifacts**, not just the two
 archives: the tarball and the ZIP are listed, the AppImage is
@@ -431,6 +439,14 @@ to want while you are working on something. Publishing one is not.
 `org.flatpak.Builder` flatpak — the script finds either, and tells you how
 to get one if there is neither. `--skip-flatpak` leaves it out, and says
 so in the release notes.
+
+**A failed step shows its log, not one line.** Every build, gate, package and
+Flatpak step runs through `run_tail`: the full output goes to
+`tmp/<step>.log`, the terminal gets the last few lines on success, and on
+failure the log's own tail and its path. A plain `| tail -3` once reduced a
+transient flatpak-builder failure to `Child process exited with code 1` — no
+compiler message, no file, nothing to act on — and the rerun succeeded, so
+the evidence was gone.
 
 **Publishing is idempotent.** If the release already exists, its assets
 are replaced (`--clobber`) and its notes rewritten, rather than the
