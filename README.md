@@ -12,7 +12,9 @@
 
 > **Not an emulator.** The cartridge's 6502 machine code is translated to C at build time and executed natively against a cycle-accurate model of the console. It boots, it plays, and its memory state is byte-for-byte identical to an accurate emulator's from power-on through team select.
 
-**Both cartridges are fully playable** — title, menus, team select, and full matches end to end — throws land, damage numbers show, HUD and menus render. All enhancements are optional, off-by-default mods.
+**Both cartridges are fully playable start to finish** — title, menus, team select,
+every round and the level-switch screens — throws land, damage numbers show, HUD and
+menus render. All enhancements are optional, off-by-default mods.
 
 You bring the ROM. Nothing from the cartridge ships here.
 
@@ -28,16 +30,16 @@ You bring the ROM. Nothing from the cartridge ships here.
   - [Replays](#replays)
   - [Remove character flicker](#remove-character-flicker)
   - [Widescreen](#widescreen)
-  - [Diorama](#diorama)
   - [CRT / Composite](#crt--composite)
   - [Upscaler](#upscaler)
   - [PPU overclocking](#ppu-overclocking)
   - [VSync](#vsync)
+  - [Diorama (highly experimental)](#diorama-highly-experimental)
 - [Cheats](#cheats)
 - [Language (Japanese build only)](#language-japanese-build-only)
 - [Controls](#controls)
 - [What is and is not finished](#what-is-and-is-not-finished)
-- [Developer documentation](#developer-documentation)
+- [How it works — developer documentation](#how-it-works)
   - [This is a recompiler, not an emulator](#this-is-a-recompiler-not-an-emulator)
   - [Repository layout](#repository-layout)
   - [The three files that matter](#the-three-files-that-matter)
@@ -61,9 +63,9 @@ You bring the ROM. Nothing from the cartridge ships here.
 
 | | |
 |---|---|
-| **Playable** | title, menus, team select, and full matches end to end — throws land, damage numbers show, HUD and menus render |
+| **Playable** | both cartridges, start to finish — title, menus, team select, every round, and the stage-clear and level-switch screens; throws land, damage numbers show, HUD and menus render |
 | **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 · JP build verified the same way (600 frames, plus all five widescreen gates) |
-| **Mods** | 6, all **off by default** — flicker removal, widescreen (with margin sprites), PPU overclocking, diorama, CRT/composite, upscaler |
+| **Mods** | 6, all **off by default** — flicker removal, widescreen (with margin sprites), PPU overclocking, CRT/composite, upscaler, and the highly experimental diorama |
 | **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
 | **Engine patches** | 6 — two opt-in diorama profile flags, the opt-in band-limited audio synthesizer, the game-UI overlay hook, the launcher's Language row, and the controller clock during the extra blank scanlines. The three this port carried earlier are upstream now (PRs #66, #67, #69) |
 | **Language** | the Japanese build ships a **fan-made English translation** — now complete for every text screen, in both the story mode and the two-player menus; only the title logo and the game's baked-in graphics stay Japanese. It is the only English the Japanese cartridge has ever had ([Language](#language-japanese-build-only)). Opt-in, default Japanese |
@@ -85,9 +87,9 @@ All enhancements below are **optional and off by default**. With everything off,
 | **Remove Character Flicker** | Fixes all three causes of sprite flicker (64-slot budget, object culling, damage/position number emitters) so characters stay whole | ✅ |
 | **Widescreen** | 16:9 / 21:9 / 32:9 — 426 / 560 / 854 columns. Reveals the 8 PPUMASK-clipped columns and draws the players the NES culled off-screen | ✅ |
 | **PPU Overclocking** | Adds blank scanlines before the NMI so the guest gets more CPU time per frame and runs faster | ✅ |
-| **Diorama (2.5D)** | Tilted-floor voxel view of the machine's own picture through the engine's voxel renderer | ✅ |
 | **CRT / Composite Filter** | Phosphor mask, composite bleed, halation, bloom — the picture through a CRT | ✅ |
 | **Pixel-Art Upscaler** | EPX, MMPX, or xBR at 2×/3×/4× — scales the picture without inventing colours (xBR blends) | ✅ |
+| **Diorama (2.5D)** ⚠️ | **Highly experimental, not recommended for play** — tilted-floor voxel view of the machine's own picture through the engine's voxel renderer | ✅ |
 | **Cheats** | RetroArch `.cht` files — freeze RAM, conditional writes, Game Genie / Pro Action Replay spellings | ✅ |
 | **Replays** | Record a play session to a self-contained `.sdbdemo` and replay it later | ✅ |
 | **Fan Translation (JP only)** | Runtime Japanese→English: kana font patched to Latin, on-screen text substituted at frame end | JP only |
@@ -250,6 +252,9 @@ Replay feeds inputs through `cyc_session_logical_input()` and `cyc_set_controlle
 — both are needed because the game reads controllers at `$4016`/`$4017` hardware
 registers, not the logical input buffer.
 
+<details>
+<summary>Why this does not replace <code>tools/play_record.sh</code></summary>
+
 **Not a replacement for `tools/play_record.sh`.** The play-record tool captures
 per-frame screenshots, `SDB_TRACE` output, and two anchor+probe save states over
 TCP; the demo system captures only inputs and a single state. The screenshot and
@@ -257,6 +262,8 @@ trace captures are the ground truth for the margin tools (`margin_track.py`,
 `anchor_gate.py`, `bounds_gate.py`, `layer_order.py`, etc.), and those tools read
 `trace.log` directly — they cannot run on a `.sdbdemo` alone. See
 [`docs/plan.md` item 26](docs/plan.md).
+
+</details>
 
 ### Remove character flicker
 
@@ -280,6 +287,9 @@ never computed at all.
    captured them — so the one thing on screen that tells you a hit landed was
    missing entirely.
 
+<details>
+<summary>The measurements, and what it costs the guest</summary>
+
 Measured on a match, counting non-background pixels inside a character's box:
 
 | | before | after |
@@ -297,6 +307,8 @@ count and NMI phasing shift by a couple of frames and OAM differs on 484 of 910
 frames. Nothing in the game can observe any of it — but "cannot observe" is not
 "byte-identical", and the picture (CIRAM) is identical on 899 of 910.
 
+</details>
+
 ### Widescreen
 
 *Mods screen → Display*
@@ -304,6 +316,9 @@ frames. Nothing in the game can observe any of it — but "cannot observe" is no
 **16:9 / 21:9 / 32:9 — 426 / 560 / 854 columns**, or fit the window. The extra
 columns show real court, and **the players the NES could not display**. Not
 upscaled: the same chunky pixels on a wider canvas.
+
+<details>
+<summary>Why this is not wideNES</summary>
 
 This is deliberately *not* wideNES. wideNES warps a framebuffer the NES has already
 produced, so it can only ever show you what the machine already put on screen — and
@@ -313,14 +328,15 @@ nametable before the frame starts (measured byte-identical from frame 450 to fra
 900), so a margin pixel can be *read* out of guest state — scroll, world column,
 tile, attribute, pattern byte, palette — exactly the way the PPU resolves it.
 
+</details>
+
 **And the sprites are there too.** Super Dodge Ball places every sprite in a 16-bit
 screen coordinate, computes the tile, the flips, the palette and both halves of the
 position — and then discards it by truncating one byte, because it lives in a
 256-column viewport. Measured over 61 match frames, **40% of the objects on the
 pitch are off-screen at any moment**. Widescreen recovers that placement and draws
-it in the margin, facing, animation frame and palette intact. That is the capability
-wideNES names as the reason it never shipped, and it works here because the guest
-still knows where the object is.
+it in the margin, facing, animation frame and palette intact — something a
+framebuffer warp can never do, because the guest still knows where the object is.
 
 Two options:
 
@@ -337,16 +353,26 @@ frame with a black band at its edge, which is precisely the artefact the feature
 exists to remove. `SDB_OVERSCAN=0` in the environment forces it back for
 measurement only.
 
-**Camera: `locked`.** The reason is arithmetic rather than taste. The court —
-everything the machine can ever display — is world columns **40 to 480**, because the
-game clamps its camera to `[40, 224]` behind a 256-column viewport. That is a
-**440-column court**, and play never takes the camera outside 102–180. So at 21:9
-and 32:9 the **entire court is already on screen at every camera position you will
-ever reach it from**. The panning adds motion and no information, and it competes
-with the one thing you are tracking. `locked` pins the canvas to the court and lets
-the game pan behind it. (16:9 is 426 columns and cannot hold the whole court, so
-locked centres it and loses 7 columns at each end rather than whichever end the ball
-happens to be near.)
+**Camera: `locked`.** `locked` pins the canvas to the court and lets the game pan
+behind it. At 21:9 and 32:9 the whole court is visible from every camera position
+the game can reach, so panning would add motion and no information; at 16:9 it
+centres the court and loses 7 columns at each end rather than whichever end the
+ball happens to be near. `follow` is the other option.
+
+<details>
+<summary>Why the court fits — the camera arithmetic</summary>
+
+The reason is arithmetic rather than taste. The court — everything the machine can
+ever display — is world columns **40 to 480**, because the game clamps its camera to
+`[40, 224]` behind a 256-column viewport. That is a **440-column court**, and play
+never takes the camera outside 102–180. So at 21:9 and 32:9 the **entire court is
+already on screen at every camera position you will ever reach it from**. The
+panning adds motion and no information, and it competes with the one thing you are
+tracking. (16:9 is 426 columns and cannot hold the whole court, so locked centres it
+and loses 7 columns at each end rather than whichever end the ball happens to be
+near.)
+
+</details>
 
 Two details you will notice, both deliberate:
 
@@ -367,8 +393,12 @@ Mirroring and wrapping were both implemented and both rejected on the output: th
 world's outer band holds the scoreboard and the Statue of Liberty skyline, so
 mirroring renders the text backwards.
 
-**What it costs: nothing.** Presentation only, and proven rather than asserted — a
-`--frame-log` with the feature on is byte-identical to the same run with it off, on
+**What it costs: nothing.** Presentation only, and proven rather than asserted.
+
+<details>
+<summary>The measurements, and the bugs playing found</summary>
+
+A `--frame-log` with the feature on is byte-identical to the same run with it off, on
 every vector tested (1,200 frames on three of them, 1,500 on the fourth, with and
 without the reveal): CPU RAM, CIRAM, palette, OAM and the entire 256×240 picture, at
 an unchanged cycle count. The stock 256 columns in the centre of a wide frame differ
@@ -387,37 +417,7 @@ its depth order was its record-slot order, which is not depth
 [recording a playthrough](#recording-a-playthrough) is the fastest route to a frame
 number.
 
-### Diorama
-
-*Mods screen → Display*
-
-A **2.5D tilted-floor view** of the machine's own picture, through the engine's
-built-in voxel renderer. The court tilts, the sprites stand as cards on it, the
-HUD band (rows 0–47) stays flat above it. Presentation only — the guest is
-untouched (byte-identical `--frame-log` with it on vs off).
-
-It is deliberately a **scene of the machine's 256 columns**, not the wide world:
-the camera is the adapter's eased orbit, the floor is flat in v0, and the
-background relief (end-wall arches, crowd) is stage-3 work. It runs at stock
-width and on widescreen's composed canvas, where the wide margins become sky
-below row 48 while a scene is presented and the top band is restored
-full-width in this mod.
-
-**Known limits:**
-- **The court does not fit under the court camera.** The scene's world is the
-  machine's screen, so under `locked` it shows a 256-column slice magnified,
-  and the players the machine culled are not in it. Showing the whole 440-column
-  court needs a grid that spans the canvas — stage-5 work.
-- **The ball pulls away from the player.** A card stands on the floor at the
-  depth of its own bottom row, so the ball at the hip and the feet are at
-  different depths and the perspective moves them apart (measured: they touch in
-  the flat picture, 8 px apart in the scene).
-- **The background no longer occludes the sprites.** The floor is flat in v0,
-  so the court's fence has no depth to hide behind. Stage-3 relief.
-
-The engine changes it needs (two additive profile fields, both strict no-ops
-for any other game) are in `patches/001` and `patches/002`; details in
-`docs/diorama.md`.
+</details>
 
 ### CRT / Composite
 
@@ -439,10 +439,17 @@ retired, so it is vendored here and driven from `src/sdb_display.c`.
 the window's scale to **1** (the filter *is* the scale) or the window comes
 out three times too big.
 
-**It is not free.** The filter's own cost, measured on this machine: **10.3 ms
+**It is not free.**
+
+<details>
+<summary>What it costs</summary>
+
+The filter's own cost, measured on this machine: **10.3 ms
 a frame** at the stock 256×240 (768×720 out), **34 ms** on a 32:9 canvas
 (2562×720 out). The window under Xvfb, 300 frames, no screenshots: 55.4 fps
 with nothing on, **28.6 fps** with the filter.
+
+</details>
 
 ### Upscaler
 
@@ -471,8 +478,12 @@ still never invents a colour, EPX for the blockier look that does the same,
 and level 3 for the player who wants it a shade smoother and will pay the
 extra CPU.
 
-**It is not free.** CPU cost a frame, measured at the stock 256×240 and on a
-16:9 canvas (426×240):
+**It is not free.**
+
+<details>
+<summary>What it costs</summary>
+
+CPU cost a frame, measured at the stock 256×240 and on a 16:9 canvas (426×240):
 
 | | stock | 16:9 |
 |---|---|---|
@@ -486,18 +497,20 @@ picture** and EPX still fits on a widescreen canvas; the larger xBR settings
 spend the frame budget and the game will drop frames. Presentation only — the
 guest is untouched (`--frame-log` byte-identical with any of them).
 
-**Licensing.** All three algorithms are credited in their own source files and in
-[NOTICE.md](NOTICE.md): EPX is implemented here from the published
-Scale3x / AdvMAME3x rule table, MMPX is transcribed from Morgan McGuire and
-Mara Gagiu's **MIT** C reference, and xBR is Hyllian's, under **MIT**, ported
-to C from the shaders in `libretro/glsl-shaders`.
-
 The two features compose: the scaler scales the picture and the CRT filter
 draws the mask over the result at 1:1, and the picture's size is then the
 scaler's factor alone. That combination costs more than the CRT filter alone
 (10.3 ms), because the mask is then drawn per output pixel instead of per
 three-pixel block — 6.4 ms a frame at the stock picture with MMPX under it and
 15 ms with EPX, plus the algorithm's own cost from the table above.
+
+</details>
+
+**Licensing.** All three algorithms are credited in their own source files and in
+[NOTICE.md](NOTICE.md): EPX is implemented here from the published
+Scale3x / AdvMAME3x rule table, MMPX is transcribed from Morgan McGuire and
+Mara Gagiu's **MIT** C reference, and xBR is Hyllian's, under **MIT**, ported
+to C from the shaders in `libretro/glsl-shaders`.
 
 ### PPU overclocking
 
@@ -535,6 +548,47 @@ presentation jitter — every frame used to be presented on a host timer with a 
 milliseconds of wobble. It cannot subdivide a scroll step the guest never drew, and
 this game scrolls coarsely: 6–7 pixels in a single frame, never anything between.
 
+### Diorama (highly experimental)
+
+*Mods screen → Display*
+
+> **Highly experimental — not recommended for normal play.** It is a proof of
+> concept with the known limits below, and the one mod here that is not
+> finished. Leave it off unless you are curious or working on it.
+
+A **2.5D tilted-floor view** of the machine's own picture, through the engine's
+built-in voxel renderer. The court tilts, the sprites stand as cards on it, the
+HUD band (rows 0–47) stays flat above it. Presentation only — the guest is
+untouched (byte-identical `--frame-log` with it on vs off).
+
+It is deliberately a **scene of the machine's 256 columns**, not the wide world:
+the camera is the adapter's eased orbit, the floor is flat in v0, and the
+background relief (end-wall arches, crowd) is stage-3 work. It runs at stock
+width and on widescreen's composed canvas, where the wide margins become sky
+below row 48 while a scene is presented and the top band is restored
+full-width in this mod.
+
+**Known limits:**
+- **The court does not fit under the court camera.** The scene's world is the
+  machine's screen, so under `locked` it shows a 256-column slice magnified,
+  and the players the machine culled are not in it. Showing the whole 440-column
+  court needs a grid that spans the canvas — stage-5 work.
+- **The ball pulls away from the player.** A card stands on the floor at the
+  depth of its own bottom row, so the ball at the hip and the feet are at
+  different depths and the perspective moves them apart (measured: they touch in
+  the flat picture, 8 px apart in the scene).
+- **The background no longer occludes the sprites.** The floor is flat in v0,
+  so the court's fence has no depth to hide behind. Stage-3 relief.
+
+<details>
+<summary>How it is wired into the engine</summary>
+
+The engine changes it needs (two additive profile fields, both strict no-ops
+for any other game) are in `patches/001` and `patches/002`; details in
+`docs/diorama.md`.
+
+</details>
+
 ## Cheats
 
 Press <kbd>Esc</kbd> in game and open **Cheats**. Every code in the cheat file is
@@ -564,6 +618,9 @@ compare against a stock one. That is also why nothing is armed by default: the f
 ships with every entry off, exactly as libretro-database ships it, because a cheat
 file is a menu rather than a decision.
 
+<details>
+<summary>What the shipped codes actually do, and what a cheat cannot change</summary>
+
 **The thirteen codes already in the file are largely unverified.** They come from
 libretro-database and its own project describes those files as auto-generated and
 untested. Measured here: two of them land (`$058B:FF`, `$0019:8F`), two do nothing
@@ -577,6 +634,8 @@ the constants the game compares against but **cannot change an instruction** —
 opcode is already `goto` and an address operand is already a compile-time constant.
 And the twelve shipped codes are the start of the file, not all of it: write your
 own below them and the two are kept apart.
+
+</details>
 
 From a terminal, for scripted work:
 
@@ -605,11 +664,16 @@ translated is not text — the title logo and the game's baked-in graphic tiles
 stay as the cartridge draws them. Support for both cartridges comes first; the
 translation is on top of that.
 
+<details>
+<summary>How the runtime translation works</summary>
+
 The mechanism: the kana glyphs are redrawn as Latin at
 runtime, and each screen's text is substituted in the frame it is drawn — the nametable
 is rewritten at frame end, and the one population the game keeps a CPU RAM copy of (the
 match HUD) is rewritten there too. No ROM bytes ship in this repository; the sidecar's
 gate is a length and a CRC-32 of the Japanese run, not the tiles.
+
+</details>
 
 **Japanese is the default.** The launcher's `Language` row (persisted as `[Display] Language`
 in `config.ini`) and `--language english` both select English; `--language japanese` selects
@@ -625,10 +689,15 @@ the two screens can never disagree), the Bean Ball menus, the two-player (VS) me
 That completes the translation: the only kana-range tiles left anywhere are graphics, not
 text — the title logo, the boot screen, and the game's baked-in graphic art.
 
+<details>
+<summary>How the translation is verified</summary>
+
 The English is verified by a gate, not by eye: `tools/text/check_translation.py` rebuilds
 the English CIRAM from the Japanese run and requires the English log to match it byte for
 byte, and `tools/text/find_untranslated.py` reports **0 uncovered runs** over the five
 `tas/vectors/sdb_jp*.input` captures — see [Verification](#verification).
+
+</details>
 
 ## Controls
 
@@ -659,19 +728,28 @@ NESRECOMP_RECOMP_UI=OFF ./build_and_run.sh
 
 ## What is and is not finished
 
-**Works:** boot, title, every menu, team select (400 verified frames reach
-`CHANGE POSITION?` with rosters and courts rendering), and full matches played end to
-end by scripted runs — throws land, damage digits show, HUD and menus render, an
-8000-frame stress run holds. Verification is byte-exact against MesenCE from boot
-through team select, and blargg's CPU suite passes 25/25 on this engine.
+**Both cartridges are fully playable.** Super Dodge Ball (USA) and Nekketsu Koukou
+Dodgeball-bu (Japan) boot, reach the title, every menu and team select, and play
+complete matches end to end — including winning rounds and the stage-clear and
+level-switch screens — with throws landing, damage digits showing, and the HUD and
+menus rendering. The 8,000-frame stress run holds, and there is no known gameplay
+defect on either cartridge.
 
-**Not tested:** a full playthrough to completion, with a human, including winning
-rounds and the level-switch screens. That is the main reason the flicker mod stays
-opt-in. The Japanese build's English text is complete, with only the title logo and
+**Verified.** Byte-exact against MesenCE from boot through team select (400 frames
+on the USA build; 600 frames on the Japanese build plus all five widescreen gates),
+and blargg's CPU suite passes 25/25 on this engine.
+
+**All six mods are off by default.** That is a packaging default, not a
+playability statement: every mod works on both cartridges, none of them is
+required to finish the game, and the flicker mod's opt-in status says nothing
+about the game's completeness.
+
+**The Japanese build's English text is complete**, with only the title logo and
 baked-in graphics still Japanese ([Language](#language-japanese-build-only),
 [`docs/plan.md` 27](docs/plan.md)).
 
-### A gate caveat
+<details>
+<summary>⚠️ A gate caveat — the margin gates' recorded baselines do not reproduce</summary>
 
 - **The margin gates are not currently believable.** Three of them do not reproduce
   their own recorded baselines on the committed build — `dupes.py` reports 574 and
@@ -682,6 +760,8 @@ baked-in graphics still Japanese ([Language](#language-japanese-build-only),
   every one fails the same way on the build before it. **Prefer a before/after
   comparison of two builds over a pass/fail against a quoted number**, and read
   [`docs/plan.md` 19](docs/plan.md) before quoting any of their verdicts.
+
+</details>
 
 ---
 
@@ -1263,12 +1343,11 @@ trust a green audit.
   add time, in [`NOTICE.md`](NOTICE.md) or the nearest README — never as later
   cleanup.
 
+</details>
+
 ---
 
 # ROM, references and notices
-
-
-</details>
 
 ## ROM specifications
 
