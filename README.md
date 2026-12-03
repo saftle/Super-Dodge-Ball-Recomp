@@ -18,8 +18,7 @@ menus render. All enhancements are optional, off-by-default mods.
 
 You bring the ROM. Nothing from the cartridge ships here.
 
-<details>
-<summary>📖 Table of Contents</summary>
+## Table of Contents
 
 - [Features](#features)
 - [Both Cartridges](#both-cartridges)
@@ -40,21 +39,6 @@ You bring the ROM. Nothing from the cartridge ships here.
 - [Controls](#controls)
 - [What is and is not finished](#what-is-and-is-not-finished)
 - [How it works](#how-it-works)
-  - [Developer docs](#developer-docs)
-  - [This is a recompiler, not an emulator](#this-is-a-recompiler-not-an-emulator)
-  - [Repository layout](#repository-layout)
-  - [The three files that matter](#the-three-files-that-matter)
-  - [Headless and scripted runs](#headless-and-scripted-runs)
-  - [Verification](#verification-1)
-    - [Co-simulation against MesenCE](#co-simulation-against-mesence)
-    - [blargg's CPU test suite](#blarggs-cpu-test-suite)
-    - [The mods' own gates](#the-mods-own-gates)
-    - [The Japanese translation's gate](#the-japanese-translations-gate)
-    - [Frame comparison](#frame-comparison)
-    - [Deeper oracle work](#deeper-oracle-work)
-  - [Recording a playthrough](#recording-a-playthrough)
-  - [MesenCE, the reference emulator](#mesence-the-reference-emulator)
-  - [Notes from the trenches](#notes-from-the-trenches)
 - [ROM specifications](#rom-specifications)
 - [References](#references)
   - [Toolchain](#toolchain)
@@ -63,8 +47,6 @@ You bring the ROM. Nothing from the cartridge ships here.
   - [This game](#this-game)
 - [Legal and project notices](#legal-and-project-notices)
 - [License](#license)
-
-</details>
 
 | | |
 |---|---|
