@@ -39,7 +39,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 - [Language (Japanese build only)](#language-japanese-build-only)
 - [Controls](#controls)
 - [What is and is not finished](#what-is-and-is-not-finished)
-- [How it works — developer documentation](#how-it-works)
+- [How it works](#how-it-works)
   - [This is a recompiler, not an emulator](#this-is-a-recompiler-not-an-emulator)
   - [Repository layout](#repository-layout)
   - [The three files that matter](#the-three-files-that-matter)
@@ -48,14 +48,19 @@ You bring the ROM. Nothing from the cartridge ships here.
     - [Co-simulation against MesenCE](#co-simulation-against-mesence)
     - [blargg's CPU test suite](#blarggs-cpu-test-suite)
     - [The mods' own gates](#the-mods-own-gates)
+    - [The Japanese translation's gate](#the-japanese-translations-gate)
     - [Frame comparison](#frame-comparison)
     - [Deeper oracle work](#deeper-oracle-work)
   - [Recording a playthrough](#recording-a-playthrough)
   - [MesenCE, the reference emulator](#mesence-the-reference-emulator)
-  - [Notes from the trenches](#notes-from-the-trenches)
+- [Notes from the trenches](#notes-from-the-trenches)
 - [ROM specifications](#rom-specifications)
-- [Developer docs](#developer-docs)
 - [References](#references)
+  - [Project docs](#project-docs)
+  - [Toolchain](#toolchain)
+  - [Other NESRecomp ports](#other-nesrecomp-ports)
+  - [Oracle, test ROMs and hardware](#oracle-test-roms-and-hardware)
+  - [This game](#this-game)
 - [Legal and project notices](#legal-and-project-notices)
 - [License](#license)
 
@@ -632,7 +637,7 @@ Two limits worth knowing before writing your own. A **Game Genie** code changes 
 value the CPU *reads* out of ROM, which on a recompiled machine means it can change
 the constants the game compares against but **cannot change an instruction** — an
 opcode is already `goto` and an address operand is already a compile-time constant.
-And the twelve shipped codes are the start of the file, not all of it: write your
+And the thirteen shipped codes are the start of the file, not all of it: write your
 own below them and the two are kept apart.
 
 </details>
@@ -766,9 +771,6 @@ baked-in graphics still Japanese ([Language](#language-japanese-build-only),
 ---
 
 # How it works
-
-<details>
-<summary>🏗️ Developer documentation — how this works (click to expand)</summary>
 
 ## This is a recompiler, not an emulator
 
@@ -1343,8 +1345,6 @@ trust a green audit.
   add time, in [`NOTICE.md`](NOTICE.md) or the nearest README — never as later
   cleanup.
 
-</details>
-
 ---
 
 # ROM, references and notices
@@ -1371,7 +1371,9 @@ obtained copy, and the build reads it without ever committing it.
 | **Payload SHA-256** | `28ce7c337755f30a99cfbd1ad0bed56c8e43ee18b461b6dfcbbf77b7ddbcd035` — what the launcher checks the picked ROM against |
 | **File size** | 262,160 bytes (16-byte header + 262,144 data) |
 
-## Developer docs
+## References
+
+### Project docs
 
 **[AGENTS.md](AGENTS.md)** — the operating manual for coding agents on this repo, and
 the canonical document for constraints, verification procedures, known issues and
@@ -1392,15 +1394,11 @@ including the two open bugs and exactly what the next measurement should be.
 
 **[patches/README.md](patches/README.md)** — the mechanism for an engine change that
 still needs upstreaming, the record of the three that landed upstream
-(PRs #66, #67, #69) with what upstream changed while taking them, and the five
-active patches this project now carries (two opt-in diorama profile fields, the
-opt-in band-limited audio synthesizer, the game-UI overlay hook, and the launcher's
-Language row for the Japanese build's English mode).
-
-<details>
-<summary>🔗 References (click to expand)</summary>
-
-## References
+(PRs #66, #67, #69) with what upstream changed while taking them, and the six
+active patches this project now carries (the two opt-in diorama profile fields, the
+opt-in band-limited audio synthesizer, the game-UI overlay hook, the launcher's
+Language row for the Japanese build's English mode, and the controller clock during
+the extra blank scanlines).
 
 ### Toolchain
 
@@ -1448,9 +1446,6 @@ Language row for the Japanese build's English mode).
   input
 - **[Romhacking.net](https://www.romhacking.net/games/814)** ·
   **[StrategyWiki](https://strategywiki.org/wiki/Super_Dodge_Ball_(NES))**
-
-
-</details>
 
 ## Legal and project notices
 
