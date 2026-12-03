@@ -55,8 +55,8 @@ You bring the ROM. Nothing from the cartridge ships here.
   - [MesenCE, the reference emulator](#mesence-the-reference-emulator)
 - [Notes from the trenches](#notes-from-the-trenches)
 - [ROM specifications](#rom-specifications)
+- [Developer docs](#developer-docs)
 - [References](#references)
-  - [Project docs](#project-docs)
   - [Toolchain](#toolchain)
   - [Other NESRecomp ports](#other-nesrecomp-ports)
   - [Oracle, test ROMs and hardware](#oracle-test-roms-and-hardware)
@@ -1371,9 +1371,10 @@ obtained copy, and the build reads it without ever committing it.
 | **Payload SHA-256** | `28ce7c337755f30a99cfbd1ad0bed56c8e43ee18b461b6dfcbbf77b7ddbcd035` — what the launcher checks the picked ROM against |
 | **File size** | 262,160 bytes (16-byte header + 262,144 data) |
 
-## References
+## Developer docs
 
-### Project docs
+<details>
+<summary>AGENTS.md, the research record, the plan and patch notes (click to expand)</summary>
 
 **[AGENTS.md](AGENTS.md)** — the operating manual for coding agents on this repo, and
 the canonical document for constraints, verification procedures, known issues and
@@ -1399,6 +1400,10 @@ active patches this project now carries (the two opt-in diorama profile fields, 
 opt-in band-limited audio synthesizer, the game-UI overlay hook, the launcher's
 Language row for the Japanese build's English mode, and the controller clock during
 the extra blank scanlines).
+
+</details>
+
+## References
 
 ### Toolchain
 
