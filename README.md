@@ -40,6 +40,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 - [Controls](#controls)
 - [What is and is not finished](#what-is-and-is-not-finished)
 - [How it works](#how-it-works)
+  - [Developer docs](#developer-docs)
   - [This is a recompiler, not an emulator](#this-is-a-recompiler-not-an-emulator)
   - [Repository layout](#repository-layout)
   - [The three files that matter](#the-three-files-that-matter)
@@ -53,9 +54,8 @@ You bring the ROM. Nothing from the cartridge ships here.
     - [Deeper oracle work](#deeper-oracle-work)
   - [Recording a playthrough](#recording-a-playthrough)
   - [MesenCE, the reference emulator](#mesence-the-reference-emulator)
-- [Notes from the trenches](#notes-from-the-trenches)
+  - [Notes from the trenches](#notes-from-the-trenches)
 - [ROM specifications](#rom-specifications)
-- [Developer docs](#developer-docs)
 - [References](#references)
   - [Toolchain](#toolchain)
   - [Other NESRecomp ports](#other-nesrecomp-ports)
@@ -772,6 +772,36 @@ baked-in graphics still Japanese ([Language](#language-japanese-build-only),
 
 # How it works
 
+<details>
+<summary>🏗️ Developer docs — how it works (click to expand)</summary>
+
+## Developer docs
+
+**[AGENTS.md](AGENTS.md)** — the operating manual for coding agents on this repo, and
+the canonical document for constraints, verification procedures, known issues and
+every gate that has to pass before a change lands. Start here before touching
+anything.
+
+**[docs/research.md](docs/research.md)** — 42 sections of deep research: the flicker
+analysis and all three of its causes (§2, §2.1), the framework and how discovery
+works (§3), the NMI dispatcher and the game's fixed bank (§13), the MesenCE oracle
+(§16), PPU overclocking (§23), VSync (§24), widescreen (§25), the eleven margin-sprite
+bugs and why ten needed a human (§26), the pan judder and its proof (§27), the camera
+anchor (§28), the margin's clock — why its capture is one frame ahead of the
+picture and why its depth order is by screen row (§39), the win transition's
+CHR-epoch rule (§40), and the runtime Japanese→English translation (§42).
+
+**[docs/plan.md](docs/plan.md)** — the living project plan and the open-issues list,
+including the two open bugs and exactly what the next measurement should be.
+
+**[patches/README.md](patches/README.md)** — the mechanism for an engine change that
+still needs upstreaming, the record of the three that landed upstream
+(PRs #66, #67, #69) with what upstream changed while taking them, and the six
+active patches this project now carries (the two opt-in diorama profile fields, the
+opt-in band-limited audio synthesizer, the game-UI overlay hook, the launcher's
+Language row for the Japanese build's English mode, and the controller clock during
+the extra blank scanlines).
+
 ## This is a recompiler, not an emulator
 
 The cartridge's 6502 machine code is translated to C at build time — one labelled
@@ -1345,6 +1375,8 @@ trust a green audit.
   add time, in [`NOTICE.md`](NOTICE.md) or the nearest README — never as later
   cleanup.
 
+</details>
+
 ---
 
 # ROM, references and notices
@@ -1370,38 +1402,6 @@ obtained copy, and the build reads it without ever committing it.
 | **File SHA-256** | `36fe18ef11f9dc7ac1dc563f4b4a6af84fb48a04660f2cabe7885dc24983fa3a` — what the build log prints |
 | **Payload SHA-256** | `28ce7c337755f30a99cfbd1ad0bed56c8e43ee18b461b6dfcbbf77b7ddbcd035` — what the launcher checks the picked ROM against |
 | **File size** | 262,160 bytes (16-byte header + 262,144 data) |
-
-## Developer docs
-
-<details>
-<summary>AGENTS.md, the research record, the plan and patch notes (click to expand)</summary>
-
-**[AGENTS.md](AGENTS.md)** — the operating manual for coding agents on this repo, and
-the canonical document for constraints, verification procedures, known issues and
-every gate that has to pass before a change lands. Start here before touching
-anything.
-
-**[docs/research.md](docs/research.md)** — 42 sections of deep research: the flicker
-analysis and all three of its causes (§2, §2.1), the framework and how discovery
-works (§3), the NMI dispatcher and the game's fixed bank (§13), the MesenCE oracle
-(§16), PPU overclocking (§23), VSync (§24), widescreen (§25), the eleven margin-sprite
-bugs and why ten needed a human (§26), the pan judder and its proof (§27), the camera
-anchor (§28), the margin's clock — why its capture is one frame ahead of the
-picture and why its depth order is by screen row (§39), the win transition's
-CHR-epoch rule (§40), and the runtime Japanese→English translation (§42).
-
-**[docs/plan.md](docs/plan.md)** — the living project plan and the open-issues list,
-including the two open bugs and exactly what the next measurement should be.
-
-**[patches/README.md](patches/README.md)** — the mechanism for an engine change that
-still needs upstreaming, the record of the three that landed upstream
-(PRs #66, #67, #69) with what upstream changed while taking them, and the six
-active patches this project now carries (the two opt-in diorama profile fields, the
-opt-in band-limited audio synthesizer, the game-UI overlay hook, the launcher's
-Language row for the Japanese build's English mode, and the controller clock during
-the extra blank scanlines).
-
-</details>
 
 ## References
 
