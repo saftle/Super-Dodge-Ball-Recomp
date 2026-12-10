@@ -121,6 +121,13 @@ nesrecomp_add_cycle_game(nes_game
                "${CMAKE_CURRENT_LIST_DIR}/src/sdb_xbr.c"
     ${options})
 
+# The Japanese cartridge is the only build with a language choice: the USA
+# game is already English. SDB_JP gates the launcher Language row's label
+# declaration in sdb_host_extras.c (sdb_text re-checks the image at runtime).
+if(NESRECOMP_GAME_CONFIG MATCHES "game\\.jp\\.toml$")
+    target_compile_definitions(nes_game PRIVATE SDB_JP=1)
+endif()
+
 # The diorama view (src/sdb_diorama.c) rides the engine's presentation-only
 # voxel renderer. The cycle host reaches it through cyc_presentation.c (the
 # cycle adapter, external/nesrecomp/docs/CYCLE-MOD-ADAPTERS.md) plus the two

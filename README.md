@@ -897,11 +897,10 @@ Super Dodge Ball Recomp/
 ├── build-release/                 # the release build (gitignored)
 ├── release/                       # the staged archives (gitignored)
 ├── patches/                       # the mechanism for an engine change awaiting
-│                                  #   upstream (six active: 001/002 profile
-│                                  #   flags, 003 band-limited audio,
-│                                  #   004 game-UI overlay hook,
-│                                  #   005 the launcher's Language row,
-│                                  #   006 the controller clock)
+│                                  #   upstream (three active: 005 the launcher's
+│                                  #   Language row, 006 the controller clock,
+│                                  #   007 the title-default audio synthesis;
+│                                  #   001-004 merged upstream as PRs #92-#94)
 ├── docs/                          # developer docs — see docs/README.md
 │   ├── README.md                  # docs index: current vs historical
 │   ├── diorama.md                 # diorama (2.5D) mod plan & profile

@@ -17,8 +17,9 @@
   content CRC32; the same gates as the USA build). The legacy runner is retired.
 - **Verification**: TAS 400 frames reach team select with RAM/OAM/palette/CIRAM
   byte-exact vs Mesen (advisory — this game is random); blargg CPU 25/25.
-- **Engine**: three patches landed upstream (PRs #66, #67, #69); five strictly
-  additive patches remain local (`patches/001`–`005`) — see
+- **Engine**: six patches landed upstream (PRs #66, #67, #69, #92, #93, #94);
+  three strictly additive patches remain local (`patches/005`–`007`, pins
+  nesrecomp `2cd4149` / recomp-ui `0e41fc2`) — see
   [`patches/README.md`](../patches/README.md).
 - **Release**: v1.0 published; both cartridges build and verify on this machine.
 - **Mods**: flicker fix, widescreen (margin sprites + reveal), PPU overclocking,
@@ -116,7 +117,8 @@ keyed to the original plan item number. Brief status:
   machine. Release reasoning: `tools/release/README.md`.
 - **22** Windows cross build — done, mingw-w64 from Linux, no ROM leaves the
   machine. Details: `tools/release/README.md`.
-- **23** Band-limited audio — shipped (patch 003, opt-in). Rationale: research §37.
+- **23** Band-limited audio — shipped (upstream PR #93; title default via
+  local patch 007). Rationale: research §37.
 - **24** Margin's clock and depth order — fixed. Rationale: research §39.
 - **25** Mod toggle blank — fixed (activation pass runs all reset callbacks).
   Rationale: research §26.

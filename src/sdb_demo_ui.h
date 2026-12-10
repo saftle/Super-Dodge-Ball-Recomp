@@ -6,8 +6,9 @@
  * startup like the old static menu rows), and lets the player load a replay or
  * start/stop recording.
  *
- * The overlay is rendered through the host's ui_render callback (engine patch
- * 004-game-ui-overlay-hook), which fires inside cyc_ui_render's ImGui frame.
+ * The overlay is rendered through the host's ui_render callback (upstream
+ * nesrecomp PR #94; carried here as patch 004 until the pin passed its merge),
+ * which fires inside cyc_ui_render's ImGui frame.
  * Input is routed through ImGui's own IO system (cyc_ui_imgui.cpp calls
  * ImGui_ImplSDL2_ProcessEvent for every event), so mouse/keyboard/controller
  * navigation works without a separate event handler.

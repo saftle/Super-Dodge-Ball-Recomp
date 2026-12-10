@@ -1161,8 +1161,8 @@ int sdb_demo_menu_run_action(void *ctx, const RecompRuntimeUiItem *item)
         return 1;
     }
 
-    /* Browse Replays: open the ImGui overlay. The engine's patched run_action
-     * (004-game-ui-overlay-hook) calls ui_is_open() after this returns; if it
+    /* Browse Replays: open the ImGui overlay. The engine's run_action
+     * (upstream PR #94) calls ui_is_open() after this returns; if it
      * is true, the engine closes the runtime menu so the overlay is foreground. */
     if (!strcmp(item->key, "sdb.demo.browse")) {
         sdb_demo_ui_open();

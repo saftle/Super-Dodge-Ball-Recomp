@@ -3735,8 +3735,11 @@ static void sdb_power_on(void *ctx)
     (void)ctx;
     cyc_render_capture_background(true);
     /* Band-limit the post-mixer waveform before the console's output stage.
-     * The engine defaults to its legacy box average for every other game;
-     * SDB_AUDIO_SYNTH=legacy keeps a same-binary A/B path for audio gates. */
+     * In the window the declared default (HOST_EXTRAS.audio_synthesis_default,
+     * patch 007) seeds the same choice and a saved [Audio] Synthesis key
+     * wins over both; this request is what the headless host honours, and
+     * SDB_AUDIO_SYNTH=legacy keeps a same-binary A/B path for audio gates
+     * there. */
     const char *audio_synthesis = getenv("SDB_AUDIO_SYNTH");
     cyc_set_audio_synthesis(audio_synthesis &&
                             (!strcmp(audio_synthesis, "legacy") ||
@@ -6067,6 +6070,10 @@ static const RecompRuntimeUiCallbacks *sdb_menu_callbacks(void)
     return &cb;
 }
 
+#ifdef SDB_JP
+static const char *const SDB_LANGUAGES[] = { "Japanese", "English" };
+#endif
+
 static CycHostExtras SDB_EXTRAS = {
     .present = sdb_present,
     .power_on = sdb_power_on,
@@ -6080,6 +6087,20 @@ static CycHostExtras SDB_EXTRAS = {
     .tcp_setup = sdb_cheats_tcp_setup,
     .ui_is_open = sdb_demo_ui_is_open,
     .ui_render = sdb_demo_ui_render,
+    /* SDB's shipped sound is the band-limited synthesis (patch 003's intent,
+     * now upstream PR #93 plus the default declaration of patch 007): the
+     * windowed host seeds this as the default when config.ini has no
+     * [Audio] Synthesis key; a saved key (the Audio menu choice) wins. */
+    .audio_synthesis_default = CYC_AUDIO_SYNTH_BAND_LIMITED,
+    /* The launcher Language row is the Japanese cartridge's alone: the USA
+     * game is already English and sdb_text (patch 005's consumer) applies
+     * only to the JP image, so declaring the list there would show a row
+     * that does nothing. Root CMakeLists defines SDB_JP for the
+     * game.jp.toml build. */
+#ifdef SDB_JP
+    .language_labels = SDB_LANGUAGES,
+    .num_languages = 2,
+#endif
 };
 
 const CycHostExtras *cyc_host_extras(void) { return &SDB_EXTRAS; }

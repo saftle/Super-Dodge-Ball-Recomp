@@ -61,9 +61,10 @@ echo "nesrecomp: $(git -C "${SCRIPT_DIR}/external/nesrecomp" rev-parse --short H
 # ---- Game-specific runner patches (re-applied after every submodule checkout) ----
 # Active patches live in patches/*.patch (sorted order); patches/archived/ holds
 # dormant ones that setup.sh deliberately ignores. See patches/README.md.
-# Active: 001/002 (diorama profile flags), 003 (band-limited audio),
-# 004 (game UI overlay hook for the replay browser), 005 (launcher language),
-# and 006 (controller clock during the extra blank scanlines).
+# Active: 005 (launcher language), 006 (controller clock during the extra
+# blank scanlines) and 007 (a title's default audio synthesis). 001-004 landed
+# upstream (PRs #92, #93, #94) and were deleted when the pin passed their
+# merges — see patches/README.md.
 if ls "${SCRIPT_DIR}"/patches/*.patch >/dev/null 2>&1; then
     echo ""
     echo "Applying game patches to NESRecomp submodule..."

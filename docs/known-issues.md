@@ -297,7 +297,7 @@ margin changes with a pre/post comparison of two builds.**
 - No `sram_map` (no-battery MMC1 has no SRAM code).
 - The demo system is not a replacement for the TAS tools (plan.md item 26).
 - The nesrecomp submodule tracks pristine `origin/master`; the working tree
-  carries exactly the six active patches, applied by `setup.sh` and never
-  committed in. Any dirt beyond those is yours. When the pin moves, re-roll the
-  patches against the new base and verify with plain `git apply` — a failed
-  `git apply --check` is skipped silently.
+  carries exactly the three active patches (005, 006, 007), applied by
+  `setup.sh` and never committed in. Any dirt beyond those is yours. When
+  the pin moves, re-roll the patches against the new base and verify with
+  plain `git apply` — a failed `git apply --check` is skipped silently.

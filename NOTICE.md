@@ -52,23 +52,27 @@ Copyright Sam Lantinga and contributors.
 legacy runner and apply to nothing; they are used under the same PolyForm
 Noncommercial terms. See `patches/README.md`.
 
-**Band-limited audio (patch 003)** is original code written for this project
+**Band-limited audio (upstream PR #93; carried here as patch 003 until the
+2026-12 pin bump)** is original code written for this project
 from the Nyquist–Shannon sampling theorem and the standard four-term
 Blackman-Harris window. It does not incorporate `blip_buf`, Blargg's code, or
 any other audio library, and no third-party audio source is vendored or
 redistributed. The technique is commonly called band-limited step synthesis;
 the implementation here is independent.
 
-**Game-UI overlay hook (patch 004)** is original code written for this project.
+**Game-UI overlay hook (upstream PR #94; carried here as patch 004 until the
+2026-12 pin bump)** is original code written for this project.
 It adds two optional `CycHostExtras` callbacks with guarded call sites in the
 engine's own ImGui pipeline and touches nothing else; the callbacks default to
 NULL, so no other game is affected, and no third-party source is copied.
 
 **The launcher's Language row (patch 005)** is original code written for this
-project. It carries one settings field, one config key and a `setenv` hand-off;
+project. It carries one settings field, one config key, an extras label
+declaration and a `setenv` hand-off;
 the row itself is recomp-ui's own (MIT) Language row, which draws only for a
 game that declares a language list, so no launcher code is copied here and no
-game that does not localize is affected.
+game that does not localize is affected. In this project only the Japanese
+build declares the list.
 
 **The runtime Japanese→English translation (`src/sdb_text.c`,
 `text/sdb_text_jp_en.txt`, `tools/text/`)** is original work, and it is the only
@@ -83,7 +87,7 @@ parts left as the cartridge draws them are the title logo and the game's
 baked-in graphics, which are images rather than strings (see `docs/plan.md`
 item 27).
 
-**Engine changes this project contributed.** Five upstream pull requests in
+**Engine changes this project contributed.** Eight upstream pull requests in
 `mstan/nesrecomp` came from this project. All of them live in
 `external/nesrecomp` and carry that repository's license and attribution — the
 same terms as the rest of the engine.
@@ -100,6 +104,14 @@ same terms as the rest of the engine.
 - **PR #67** — *Add a VSync display setting to the windowed cycle host*
 - **PR #69** — *cyc: a ROM read override, so a trusted mod can patch what the
   CPU reads* (the primitive Game Genie cheat codes need)
+- **PR #92** — *voxel screen: suppress_sprite_shadows and keep_sprite_pixels
+  profile flags* (patches 001 + 002 here, deleted at the 2026-12 pin bump)
+- **PR #93** — *audio: opt-in band-limited synthesis of the mixer waveform,
+  with a saved runtime selector* (patch 003 here; the selector's
+  window-creation pass needed patch 007's title-default declaration, still
+  carried locally)
+- **PR #94** — *ui: optional game overlay hooks on CycHostExtras* (patch 004
+  here, deleted at the 2026-12 pin bump)
 
 #21 and #22 touch `runner/src/runtime.c`, the **legacy function-level runner**,
 which this project retired in 2026-10 — so neither reaches the cycle backend

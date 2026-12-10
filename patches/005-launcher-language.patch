@@ -1,69 +1,40 @@
+diff --git a/runner/cyc/cyc_settings.c b/runner/cyc/cyc_settings.c
+index b18ddc3..1af20e4 100644
 --- a/runner/cyc/cyc_settings.c
 +++ b/runner/cyc/cyc_settings.c
-@@ -20,12 +20,13 @@
-     s->integer_scale = 1;
-     s->linear_filter = 0;
-     s->vsync = 0;
-     s->audio_enabled = 1;
-     s->volume = 100;
-     s->skip_launcher = 0;
-+    s->language_index = 0;
-     s->rewind_enabled = 1;
-     s->rewind_depth = 100;
-     s->rewind_interval = 4;
-     s->view_mode = 0;
-     s->zapper_mouse = s->zapper_crosshair = 1;
-     s->hdpack_enabled = 1;
-@@ -141,12 +142,13 @@
-         case SEC_DISPLAY:
-             if (eq_ci(key, "WindowScale")) bad = !parse_int(val, &v) || (s->window_scale = clampi(v, 1, 8), 0);
-             else if (eq_ci(key, "Fullscreen")) bad = !parse_int(val, &v) || (s->fullscreen = clampi(v, 0, 2), 0);
-             else if (eq_ci(key, "IntegerScale")) bad = !parse_int(val, &v) || (s->integer_scale = v != 0, 0);
-             else if (eq_ci(key, "LinearFilter")) bad = !parse_int(val, &v) || (s->linear_filter = v != 0, 0);
+@@ -187,6 +187,7 @@ bool cyc_settings_load(CycSettings *s, const char *path, FILE *log, const CycSet
+                 else memcpy(s->shader_path, val, length + 1);
+             }
              else if (eq_ci(key, "VSync")) bad = !parse_int(val, &v) || (s->vsync = v != 0, 0);
 +            else if (eq_ci(key, "Language")) bad = !parse_int(val, &v) || (s->language_index = clampi(v, 0, 1), 0);
              else if (eq_ci(key, "HdPackEnabled")) bad = !parse_int(val, &v) || (s->hdpack_enabled = v != 0, 0);
              else if (eq_ci(key, "HdPackDir")) snprintf(s->hdpack_dir,sizeof s->hdpack_dir,"%s",val);
  #ifdef NESRECOMP_CYCLE_HDPACK
-             else if (eq_ci(key, "HDResolution")) bad = !parse_hd_resolution(val, &s->hd_resolution);
- #endif
-             break;
-@@ -233,12 +235,13 @@
-     FILE *f = fopen(tmp, "w");
-     if (!f) return false;
-     fprintf(f, "# NESRecomp cycle-backend settings: the launcher, the in-game menu and the\n"
+@@ -287,6 +288,7 @@ bool cyc_settings_save(const CycSettings *s, const char *path, const CycSettings
                 "# window write this file. Keys are SDL key and controller names.\n");
-     fprintf(f, "[Display]\nWindowScale = %d\nFullscreen = %d\nIntegerScale = %d\nLinearFilter = %d\nVSync = %d\n",
-             s->window_scale, s->fullscreen, s->integer_scale, s->linear_filter, s->vsync);
+     fprintf(f, "[Display]\nWindowScale = %d\nFullscreen = %d\nIntegerScale = %d\nLinearFilter = %d\nSharpFilter = %d\nVSync = %d\n",
+             s->window_scale, s->fullscreen, s->integer_scale, s->linear_filter, s->sharp_filter, s->vsync);
 +    fprintf(f, "Language = %d\n", s->language_index);
+     if (s->shader_path[0]) fprintf(f, "Shader = %s\n", s->shader_path);
      fprintf(f,"HdPackEnabled = %d\nHdPackDir = %s\n",s->hdpack_enabled,s->hdpack_dir);
  #ifdef NESRECOMP_CYCLE_HDPACK
-     fprintf(f, "HDResolution = %d\n", s->hd_resolution);
- #endif
-     fprintf(f, "[Audio]\nEnabled = %d\nVolume = %d\n", s->audio_enabled, s->volume);
-     fprintf(f, "[Input]\n");
+diff --git a/runner/cyc/cyc_settings.h b/runner/cyc/cyc_settings.h
+index 79e882a..8eb773b 100644
 --- a/runner/cyc/cyc_settings.h
 +++ b/runner/cyc/cyc_settings.h
-@@ -34,12 +34,13 @@
- typedef struct CycSettings {
-     int  window_scale;      /* 1..8 */
-     int  fullscreen;        /* 0 off, 1 borderless, 2 exclusive */
-     int  integer_scale;     /* bool */
-     int  linear_filter;     /* bool */
+@@ -42,6 +42,7 @@ typedef struct CycSettings {
+     int  sharp_filter;      /* bool; wins over linear_filter */
+     char shader_path[512];  /* [Display] Shader; empty uses SDL sampling */
      int  vsync;             /* bool: sync presents to the display refresh */
 +    int  language_index;    /* 0 = Japanese (default/stock), 1 = English (patched) */
      int  audio_enabled;     /* bool */
      int  volume;            /* 0..100 */
      int  skip_launcher;     /* bool */
-     int  rewind_enabled, rewind_depth, rewind_interval; /* local desktop history */
-     char netplay_player_name[64]; /* [Netplay] PlayerName */
-     int  view_mode;         /* RECOMP_RUNTIME_UI_VIEW_* of a game that has view modes; 0 native */
+diff --git a/runner/cyc/cyc_ui_launcher.c b/runner/cyc/cyc_ui_launcher.c
+index d27a692..b759e80 100644
 --- a/runner/cyc/cyc_ui_launcher.c
 +++ b/runner/cyc/cyc_ui_launcher.c
-@@ -57,12 +57,13 @@
-     io->fullscreen = s->fullscreen;
-     io->integer_scale = s->integer_scale;
-     io->linear_filter = s->linear_filter;
+@@ -90,6 +90,7 @@ static void to_launcher(const CycSettings *s, RecompLauncherCSettings *io, const
      /* The host's 1/0 predates the setting: always transfer an opinion, so the
       * row shows ours rather than the model's ON seed. */
      io->vsync = s->vsync ? RECOMP_LAUNCHER_VSYNC_ON : RECOMP_LAUNCHER_VSYNC_OFF;
@@ -71,13 +42,7 @@
      io->enable_audio = s->audio_enabled;
      io->volume = s->volume;
      io->skip_launcher = s->skip_launcher;
-     io->rewind_enabled = s->rewind_enabled;
-     io->rewind_depth = s->rewind_depth;
-     io->rewind_interval = s->rewind_interval;
-@@ -97,12 +98,13 @@
-     s->fullscreen = io->fullscreen < 0 ? 0 : io->fullscreen > 2 ? 2 : io->fullscreen;
-     s->integer_scale = io->integer_scale != 0;
-     s->linear_filter = io->linear_filter != 0;
+@@ -140,6 +141,7 @@ static void from_launcher(const RecompLauncherCSettings *io, CycSettings *s, con
      /* SDL2 cannot do adaptive (no swap-interval API on the 2D renderer), so
       * Adaptive and On both mean synced presents. */
      s->vsync = io->vsync == RECOMP_LAUNCHER_VSYNC_ON || io->vsync == RECOMP_LAUNCHER_VSYNC_ADAPTIVE;
@@ -85,32 +50,20 @@
      s->audio_enabled = io->enable_audio != 0;
      s->volume = io->volume < 0 ? 0 : io->volume > 100 ? 100 : io->volume;
      s->skip_launcher = io->skip_launcher != 0;
-     s->rewind_enabled = io->rewind_enabled != 0;
-     s->rewind_depth = io->rewind_depth < 4 ? 4 : io->rewind_depth > 240 ? 240 : io->rewind_depth;
-     s->rewind_interval = io->rewind_interval < 1 ? 1 : io->rewind_interval > 60 ? 60 : io->rewind_interval;
-@@ -212,12 +214,18 @@
-     gi.name = name;
- #ifdef NES_HOST_HAS_RECOMP_UI
-     gi.netplay=nes_host_lobby_init(name,*rom_path);
+@@ -273,6 +275,12 @@ int cyc_ui_launcher(CycSettings *settings, const char *settings_path, const CycH
      gi.netplay_supported=gi.netplay!=NULL;
      if(s_net_returned){nes_host_lobby_returned(&gi,s_net_error);s_net_returned=0;}
  #endif
-+    /* Localization: only games that declare a language list get this row. */
-+    {
-+        static const char *const LANGS[] = { "Japanese", "English" };
-+        gi.language_labels = LANGS;
-+        gi.num_languages = 2;
++    /* Localization: only a game that declares a language list (extras)
++     * gets this row. */
++    if (extras && extras->language_labels && extras->num_languages > 0) {
++        gi.language_labels = extras->language_labels;
++        gi.num_languages = extras->num_languages;
 +    }
      gi.region = NULL;                 /* the identity is the image's SHA-256, not a region */
      gi.num_players = CYC_GAME_PLAYERS;
  #ifdef CYC_GAME_ZAPPER_PORT
-     gi.zapper = 1;
- #endif
-     gi.has_renderer = 0;              /* the cycle host has one SDL renderer */
-@@ -316,12 +324,24 @@
-     out_rom[0] = 0;
-     cyc_diagnostics_note("entering launcher");
-     int act = recomp_launcher_run_window(title, &io, &gi, ".", *rom_path ? *rom_path : "", out_rom, sizeof(out_rom));
+@@ -404,6 +412,18 @@ int cyc_ui_launcher(CycSettings *settings, const char *settings_path, const CycH
      cyc_diagnostics_note("launcher returned action=%d", act);
      /* The edits come back whichever way the launcher closed. */
      from_launcher(&io, settings, shortcuts, count);
@@ -129,6 +82,20 @@
  #ifdef NES_HOST_HAS_RECOMP_UI
      if(act==RECOMP_LAUNCHER_RESULT_LAUNCH && io.netplay_launch.enabled) {
          NesNetplayConfig cfg;
-         if(nes_host_lobby_config_from_launch(&io.netplay_launch,&cfg))nes_netplay_set_pending_config(&cfg);
-     }
- #endif
+diff --git a/runner/cyc/cyc_host_extras.h b/runner/cyc/cyc_host_extras.h
+index 00ba6bf..a19a040 100644
+--- a/runner/cyc/cyc_host_extras.h
++++ b/runner/cyc/cyc_host_extras.h
+@@ -108,6 +108,12 @@ typedef struct CycHostExtras {
+     void (*audio_mix)(void *ctx, int16_t *samples, size_t count);
+     void (*state_loaded)(void *ctx);
+     const struct CycInputProfile *input_profile; /* optional title-specific binding defaults */
++    /* Optional launcher Language row: a borrowed label list with static
++     * storage lifetime, and its count. NULL/0 (the zero values) draws no
++     * row; the choice rides the host's [Display] Language setting and is
++     * exported to the game in the environment (see cyc_ui_launcher.c). */
++    const char *const *language_labels;
++    int num_languages;
+     /* Optional ImGui overlay. If ui_is_open returns true, the host treats the
+      * overlay as open: the game is paused, keyboard/controller navigation is
+      * routed to the overlay, and cyc_ui_render calls ui_render inside the

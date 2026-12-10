@@ -8,7 +8,7 @@
  *
  * The browser is opened by the game's menu action callback (the "Browse
  * Replays" row in sdb_demo.c), which calls sdb_demo_ui_open(). The engine's
- * patched run_action (004-game-ui-overlay-hook) calls ui_is_open() after the
+ * upstream run_action (PR #94) calls ui_is_open() after the
  * callback returns; if true, it closes the runtime menu so the overlay has
  * the foreground.
  *

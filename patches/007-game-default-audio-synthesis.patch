@@ -1,0 +1,33 @@
+diff --git a/runner/cyc/cyc_host_extras.h b/runner/cyc/cyc_host_extras.h
+index 00ba6bf..7846d4b 100644
+--- a/runner/cyc/cyc_host_extras.h
++++ b/runner/cyc/cyc_host_extras.h
+@@ -106,5 +106,10 @@ typedef struct CycHostExtras {
+      * SDL queues audio or headless writes WAV; zero rate keeps host defaults. */
+     unsigned audio_rate;
+     void (*audio_mix)(void *ctx, int16_t *samples, size_t count);
++    /* The title's default audio synthesis (a CycAudioSynthesis value) for
++     * when config.ini carries no [Audio] Synthesis key: 0 (the zero value) is
++     * the engine default, legacy. A saved Synthesis key always wins over
++     * this, so the player's menu choice is never overridden. */
++    int audio_synthesis_default;
+     void (*state_loaded)(void *ctx);
+     const struct CycInputProfile *input_profile; /* optional title-specific binding defaults */
+diff --git a/runner/cyc/cyc_sdl.c b/runner/cyc/cyc_sdl.c
+index fc8fb87..22ae0a9 100644
+--- a/runner/cyc/cyc_sdl.c
++++ b/runner/cyc/cyc_sdl.c
+@@ -217,6 +217,13 @@ int cyc_sdl_prelaunch(const char **rom_path, const char *cli_bios, NesFdsHleAsk
+     if (!s_set_path[0]) snprintf(s_set_path, sizeof(s_set_path), "%s", cyc_settings_default_path());
+     cyc_settings_default(&s_set);
+     if (s_extras) cyc_bindings_profile(&s_set.bind, s_extras->input_profile);
++    /* Seed the title's declared default synthesis before the load: a saved
++     * [Audio] Synthesis key overwrites it, and only a config without the key
++     * keeps the title's default. apply_settings() then applies s_set either
++     * way, so a game's cyc_set_audio_synthesis() request (power_on) cannot
++     * outvote the player's saved choice. */
++    if (s_extras && s_extras->audio_synthesis_default == CYC_AUDIO_SYNTH_BAND_LIMITED)
++        s_set.audio_synthesis = 1;
+     bool had_config = cyc_settings_load(&s_set, s_set_path, stderr, &GAME_KEYS);
+     if (s_extras) cyc_settings_profile(&s_set, s_extras->input_profile);
+     /* Preserve legacy Zapper choices without modifying the old keybind file. */

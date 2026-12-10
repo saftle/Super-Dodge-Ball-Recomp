@@ -59,11 +59,13 @@
  * silently. A sidecar in the wrong shape is reported, not applied.
  *
  * LANGUAGE SELECTION. The launcher owns the surface: patches/005 gives
- * CycSettings a `Language` index and declares GameInfo.language_labels, so
- * the row reads "Japanese / English", defaults to Japanese, persists as
- * [Display] Language in config.ini, and exports SDB_LANGUAGE for this unit
- * to read. --language japanese|english on the command line beats it, the
- * same asymmetry every other host option here has.
+ * CycSettings a `Language` index and passes the game's declared label list
+ * (HOST_EXTRAS.language_labels; this build declares Japanese/English, the
+ * USA build declares none, so no row shows there) to GameInfo, so the row
+ * defaults to Japanese, persists as [Display] Language in config.ini, and
+ * exports SDB_LANGUAGE for this unit to read. --language
+ * japanese|english on the command line beats it, the same asymmetry every
+ * other host option here has.
  */
 #include "sdb_text.h"
 

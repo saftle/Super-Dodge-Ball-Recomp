@@ -1,15 +1,11 @@
+diff --git a/runner/cyc/hw_apu.c b/runner/cyc/hw_apu.c
+index 6797037..1cebe41 100644
 --- a/runner/cyc/hw_apu.c
 +++ b/runner/cyc/hw_apu.c
-@@ -736,12 +736,46 @@
-     } else {
-         for (int ch = 0; ch < 4; ch++) {
-             LengthCounter *l = &apu.len[ch];
-             if (l->reload) l->count = l->reload_value;
-             l->reload = 0;
-         }
-+    }
-+}
-+
+@@ -922,6 +922,49 @@ static void clock_length_counters(void)
+ }
+ 
+ static uint64_t hr_apu_calls, hr_apu_iv_cycles, hr_audio_cycles;
 +/* The controller ports, clocked without the audio clock.
 + *
 + * On hardware the 4021 in the pad is clocked by the $4016 read itself; this
@@ -23,7 +19,16 @@
 + * register frozen every read returned the same bit: measured here, one poll
 + * read sixteen 1s, the menu saw a button press nobody made, and SELECT PLAYERS
 + * advanced by itself. The stock path does not run this code at all: with no
-+ * extra scanlines, hw_extra_timing.active is never set. */
++ * extra scanlines, hw_extra_timing.active is never set.
++ *
++ * This is the controller half of apu_cycle_run(), with two differences that
++ * the frozen window forces: apu.put never toggles there, so the latch cannot
++ * keep apu_cycle_run()'s `!apu.put` gate (it would latch only if the window
++ * happened to freeze on a get half), and this runs once per CPU cycle rather
++ * than on the APU's put phase. While the strobe is low both forms only clear
++ * apu.strobed -- which the $4016 write and the read path also clear -- and
++ * while it is high the latch lands a cycle earlier at worst, before any read
++ * can observe the difference through the shift delay. */
 +void apu_controller_cycle(void)
 +{
 +    if (apu.strobe | apu.shift_delay[0] | apu.shift_delay[1]) {
@@ -41,18 +46,17 @@
 +        }
 +    } else {
 +        apu.strobed = 0;
-     }
- }
- 
- void apu_cycle(void)
++    }
++}
++
+ static void apu_cycle_run(void)
  {
      if (apu.strobe | apu.shift_delay[0] | apu.shift_delay[1]) {
+diff --git a/runner/cyc/hw_internal.h b/runner/cyc/hw_internal.h
+index 53db36b..2dc6651 100644
 --- a/runner/cyc/hw_internal.h
 +++ b/runner/cyc/hw_internal.h
-@@ -466,12 +466,17 @@
- void    apu_write(uint16_t addr, uint8_t value);
- /* Reads decoded by the CPU's address bus (see hw_bus_read): $4015 returns
-  * the internal bus it drives; a controller read returns the port's data bit
+@@ -576,6 +576,11 @@ void    apu_write(uint16_t addr, uint8_t value);
   * (D0) and clocks the shift register. */
  uint8_t apu_read_status(void);
  uint8_t apu_read_controller(int port);
@@ -62,24 +66,17 @@
 + * still answer (see hw_apu.c). */
 +void    apu_controller_cycle(void);
  bool    hw_oam_dma_active(void);
- 
- /* DMAs, in CPU cycle order. */
- bool    dma_wants_cycle(void);
- void    dma_cycle(void);
- void    dma_end_of_cycle(void);
+ /* Sprite DMA phase for the native transfer: none, start/alignment (halt
+  * cycles before the first get), a sample DMA pending or realigning after one,
+diff --git a/runner/cyc/hw_machine.c b/runner/cyc/hw_machine.c
+index e9b6f2c..57cc55b 100644
 --- a/runner/cyc/hw_machine.c
 +++ b/runner/cyc/hw_machine.c
-@@ -50,12 +50,13 @@
- CycRamInit cyc_ram_init = CYC_RAM_PATTERN;
- 
- static uint32_t frame_argb[256 * 240];
+@@ -59,6 +59,7 @@ static uint32_t frame_argb[256 * 240];
  static void clock_cpu_devices(void)
  {
-     if (!hw_extra_timing.active) apu_cycle();
+     if (!hw_extra_timing.active) apu_clock();
 +    else apu_controller_cycle();   /* the pad is console hardware, not audio */
  }
  
  /* ------------------------------------------------------------------------- */
- /* Master clock                                                              */
- /* ------------------------------------------------------------------------- */
- 

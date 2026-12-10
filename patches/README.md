@@ -21,32 +21,26 @@ Rules:
 
 ## Active patches
 
-Six. **001 and 002 are for the diorama work** (`src/sdb_diorama.c`) and are
-**strict no-ops for every other profile**: a zero-initialized profile behaves
-exactly as it did before, because each new field is an *opt-in* and never an
-opt-out. (That is the whole discipline: a new flag must default to the old
-behaviour, or it is a silent change for everyone who has not heard of it.
-Patch 001 was first written as a positive `sprite_shadows` flag, which
-would have turned the shadows *off* for every profile that did not set it —
-the same question, asked at the wrong level.)
+Three active: **005, 006 and 007**. Patches 001–004 landed upstream
+(PRs #92, #93, #94) and were deleted when the pins moved to nesrecomp
+`2cd4149` / recomp-ui `0e41fc2` (2026-12-10); their entries below record
+what upstream changed while taking them, and the gates that were re-run on
+the new pins. (That is the whole discipline this file has always stated: a
+new field must default to the old behaviour, or it is a silent change for
+everyone who has not heard of it. Patch 001 was first written as a positive
+`sprite_shadows` flag, which would have turned the shadows *off* for every
+profile that did not set it — the same question, asked at the wrong level.)
 
 The numbering is the filename order of the active series. `006`–`008` were the
 filenames of patches that landed upstream and were removed (PRs #66, #67, #69 —
-see the table below); 006 is reused by the controller-clock patch.
-
-**003 is the audio synthesizer** and follows the same rule at the engine API
-instead of the profile: `CYC_AUDIO_SYNTH_LEGACY` stays the default, so any game
-that does not ask for the new mode produces byte-identical PCM.
-
-**004 is the game-UI overlay hook** and follows the same rule: both new
-callbacks default to NULL/0, so a game that does not set them behaves exactly
-as before — the render guard and the menu/nav checks all short-circuit on NULL.
+see the table below); 006 is reused by the controller-clock patch, and 007 is
+the title-default audio synthesis that 003's upstreaming made necessary.
 
 **005 is the launcher's language row** and follows the same rule: the new
-`CycSettings.language_index` defaults to 0 and the launcher declares no
-language list unless the game asks for one, so a game that does not set
-`gi.language_labels`/`gi.num_languages` draws no Language row and writes no
-new config key.
+`CycSettings.language_index` defaults to 0, and the row appears only when a
+game declares a label list (`CycHostExtras.language_labels`); a game that
+declares none draws no row. (The key still persists as `[Display] Language`
+either way.)
 
 **006 clocks the controller ports during the extra blank scanlines** and is a
 strict no-op at stock timing: `apu_controller_cycle()` is only called from
@@ -54,166 +48,112 @@ strict no-op at stock timing: `apu_controller_cycle()` is only called from
 unless the game asked for extra scanlines. At stock timing the APU clock is the
 only clock, exactly as before.
 
-### 001-voxel-screen-sprite-shadows-toggle
+**007 lets a title declare its default audio synthesis** and follows the same
+rule: `audio_synthesis_default` zero is the engine default (legacy), and the
+seed it provides is only ever overwritten by an explicit `[Audio] Synthesis`
+key in config.ini — so a game that declares nothing behaves exactly as
+upstream PR #93 left it, and a player's saved choice is never overridden.
 
-**What.** One field on `NesVoxelScreenProfile` — `suppress_sprite_shadows` —
-and one line in the adapter: the adapter passes its hardcoded
-`screen_sprite_shadow` callback to the renderer unless the profile asks for
-the shadows to be suppressed (a NULL callback, the renderer's only
-off-switch). Zero (the default) draws them, exactly as before.
+### 001 + 002 — voxel screen profile flags (upstreamed, PR #92)
 
-**Why.** SDB's pieces sit in tight 8-px groups (a character is 2×4 pieces
-across 16×32 px), so the per-piece contact shadows read as four separate
-dark blocks under each character. Until there is a grouped one-piece shadow
-to draw instead, the game profile wants none at all.
+**Upstream.** Merged 2026-11-08 as
+[#92](https://github.com/mstan/nesrecomp/pull/92), commit `b75c7fb`
+(*Add optional sprite profile controls with compatible field ordering*),
+plus a new `cyc_voxel_profile_test`. Deleted here when the pin passed the
+merge (nesrecomp `2cd4149`, 2026-12-10).
 
-**Blast radius.** `grep` finds no consumer of `voxel_screen_profile.h`
-besides the adapter itself — in the whole submodule, no other game, test or
-example builds a profile. The renderer's tile-billboard shadow fields keep
-their existing zero-means-off default and are untouched.
+**Diff against our patches.** The `.c` hunks are byte-identical to ours.
+The header differs in one deliberate way: upstream appends both fields at
+the **end** of `NesVoxelScreenProfile` (after `sprite_members_visible`),
+where ours inserted them mid-struct before `terrain_layout`. The commit
+message says why — existing positional initializers keep their meaning.
+Ours was safe here only because `src/sdb_diorama.c` assigns by field after
+a `memset`; no positional initializer of this struct exists in this repo.
+Upstream's test pins exactly that compatibility.
 
-**Heading for upstream.** The engine's own `docs/VOXEL_RENDERER.md` already
-describes `sprite_shadow` as a per-game policy callback; this is the profile
-switch that lets a game turn it off.
+**Gates re-run on `2cd4149`.** `cyc_voxel_profile_test` passes (shadow
+NULL/non-NULL and masked-pixel policy, both fields). In-game: diorama
+frame-log gate 2 (400 `sdb_idle` frames, on vs off, byte-identical) and a
+windowed `--present-out` A/B on `sdb_throw` — stand-down frames 0–390
+pixel-identical, match frames 420+ differ (the scene is rendered through
+the upstream fields). See `docs/diorama.md` gates.
 
-### 002-voxel-screen-keep-sprite-pixels
+### 003 — band-limited audio (upstreamed, PR #93)
 
-**What.** A second profile field, `NesVoxelScreenProfile.keep_sprite_pixels`
-(default zero = today's behaviour), and one branch in the adapter's tile
-sampler: a pixel the sprite mask covers is taken from the source picture
-instead of being replaced by the cell's dominant colour.
+**Upstream.** Merged 2026-11-08 as
+[#93](https://github.com/mstan/nesrecomp/pull/93), commit `b3c8d51`
+(*Add optional band-limited audio with a saved runtime selector*), and
+carried forward since (snapshot schema, cold-start reset, unobserved-frame
+skip). Deleted here at the `2cd4149` pin bump.
 
-**Why.** The sprite mask covers a sprite's whole OAM box, and the cell's
-dominant colour is computed from the cell's *unmasked* pixels — so a cell a
-sprite covers completely has none, and the substitution falls back to the
-backdrop. The floor of the scene therefore has a **hole** where the sprite
-was, and since the sprite is drawn as a *standing* card the hole does not
-line up with it: the result is a dark block beside every character, in the
-shape of the character's piece boxes (four of them, in odd shapes, under one
-2×4-piece character). Super Dodge Ball's profile now puts the machine's own
-sprite-free background (`cyc_render_background()`) under the sprites in the
-picture it hands the scene, so keeping the source pixels puts the *court*
-there and the standing card is the only copy of the character.
+**Diff against our patch.** The synthesizer itself — `hw_apu.c` kernel,
+`audio_band_advance()` through the constant-output fast path in
+`constant_output_run()`, the `CycAudioSynthesis` API — is ours, unchanged.
+Upstream added what our patch deliberately did not: a **saved selector**.
+`[Audio] Synthesis = legacy|band-limited` in `config.ini`, an Audio-menu
+row, and `apply_settings()` in `cyc_sdl.c` re-applying the setting whenever
+settings change — including once at window creation, before the audio
+device opens.
 
-**Blast radius.** Same as 001: no other consumer of the profile exists, and
-the default path is byte-for-byte the old one.
+**The one behavioural consequence, measured.** `apply_settings()` compares
+the game's requested synthesis against the setting. SDB requests
+band-limited in `sdb_power_on`, but the setting's default is legacy, so in
+the **window** the request was silently overwritten: live TCP state read
+`audio_synthesis=legacy` on the new pin, while headless (no settings
+loader) correctly stayed band-limited. Deleting 003 outright would have
+changed SDB's shipped windowed sound. That is what patch **007** (below)
+exists for: the title declares the default, a saved key still wins.
 
-**Heading for upstream.** Two profile-level switches on the same adapter
-(`suppress_sprite_shadows`, `keep_sprite_pixels`) are the natural shape of
-the API: the adapter decides how the game profile's picture is turned into
-a floor, and the game profile says how.
+**Gates re-run on `2cd4149` (headless, `sdb_throw`, 1800 frames).**
+Band-limited: 1,437,537 samples, RMS 978.6, peak 7,080. Legacy
+(`SDB_AUDIO_SYNTH=legacy`): 1,437,568 samples, RMS 969.2, peak 7,045.
+Delta −31 samples (the lookahead), correlation 0.997821 at lag 0,
+centroid 2596/2992 Hz — the pre-fast-path baseline numbers from
+`docs/research.md` §37, reproduced to the digit, and `--hash-out`
+identical between modes (machine state does not move). With 007,
+windowed TCP state reads `band-limited` from a keyless config and
+`legacy` from a config carrying `Synthesis = legacy`.
 
-### 003-band-limited-audio
+**Re-roll history.** The patch was written against an older base and
+stopped applying cleanly long before `e8091c8`; `setup.sh` treated a
+failed `git apply --check` as "already applied or conflicts" and **skipped
+silently**, so the band-limited audio was not in the tree at all while the
+build log said nothing. It was re-rolled against `e8091c8` for that pin.
+If a patch ever needs a 3-way merge again, re-roll it — do not leave the
+set depending on `git apply --3way`.
 
-**What.** A second synthesis mode, `CYC_AUDIO_SYNTH_BAND_LIMITED`, selected
-with `cyc_set_audio_synthesis()` before `cyc_audio_enable()` and reported by
-`cyc_audio_synthesis()` (`cyc_core.h`, with no-audio stubs in
-`tric_core.cpp`). It replaces the legacy per-output-sample **box average** with
-**band-limited step synthesis** of the post-mixer waveform: each per-cycle
-level change is spread over a 65-tap windowed-sinc kernel (four-term
-Blackman-Harris window, 256 tabulated phases, linear interpolation, unit DC
-per phase) and accumulated in a 256-slot delta ring. `CYC_AUDIO_SYNTH_LEGACY`
-is the enum's zero value and remains the default.
+### 004 — game-UI overlay hook (upstreamed, PR #94)
 
-**Why.** The legacy path is a boxcar decimator: average the mixer level over
-the ~37.29 CPU cycles between 48 kHz samples and keep one. It does not
-low-pass before the rate reduction, so mixer edges above the output Nyquist
-fold back into the audible band. Measured through the engine's own test, a
-30 kHz mixer sine leaves an 18 kHz alias at **23.1%** of its amplitude and a
-47 kHz one leaves 1 kHz at **1.88%**; with the new mode both are **below
-1e-6**. That folded energy is the grit/edge in the old output. Exact pitch was
-never wrong — channel clocks, the nonlinear mixer and the analog output stage
-are untouched.
+**Upstream.** Merged 2026-11-08 as
+[#94](https://github.com/mstan/nesrecomp/pull/94), commit `e42ec55`
+(*Support game-owned paused overlays with keyboard and controller
+navigation*), plus `ui_overlay_extras` test fixtures. Deleted here at the
+`2cd4149` pin bump.
 
-**Blast radius.** The selection is copied from a process-static request at
-`apu_audio_enable()`, and no other code path changes. Every game that does not
-call the setter gets the old PCM byte for byte. Super Dodge Ball calls it once
-in `sdb_power_on`. Machine state is unchanged: `cyc_console_audio_test` compares
-30 frames of `cyc_mem_state_hash() ^ cyc_hw_state_hash() * 31` across all four
-{NES, Famicom} × {legacy, band-limited} combinations, and SDB's 1800-frame
-`--hash-out` is identical between modes. `--frame-log` never carried audio, so
-TAS and save-state gates are unaffected.
+**Diff against our patch.** A strict superset. The `CycHostExtras` fields,
+the three guarded call sites in `cyc_ui_menu.c`, and the render guard in
+`cyc_ui_imgui.cpp` are ours verbatim; upstream additionally toggles
+ImGui's keyboard/gamepad navigation flags while a game overlay is open
+(ours left them off, so the overlay rendered but could not be navigated
+from the pad). Nothing of ours was dropped or changed in meaning.
 
-**Cost and timing.** 65 multiply-adds per mixer-level change. Measured on SDB:
-**14.73 s** vs **14.54 s** over 1800 headless frames including WAV encoding
-(+1.3%). The kernel is centred on the exact sub-sample transition, so the
-sample time base is unchanged; the only new delay is the fixed 32-output-sample
-lookahead (0.67 ms at 48 kHz, gone at startup) and a stream that ends 31
-samples shorter over the same frame count.
-
-**The APU's constant-output fast path must advance the synthesizer too, and
-that is not optional.** Upstream's `apu_native_interval_run()` runs spans whose
-mixer level cannot change without calling `apu_cycle()` at all: it advances
-`audio.acc`/`audio.phase` inline in `constant_output_run()`. A synthesizer that
-only advances inside `audio_output_cycle()` therefore **stalls for the whole
-span** — no `audio_emit()`, `band.cycles` frozen — and the output is silently
-wrong while every guest-state gate still passes (audio is not in `--frame-log`).
-`audio_band_advance()` is that half: no transition to integrate, so it only
-flushes the samples the span made ready. Measured on SDB: 300,593 spans /
-7.17M cycles of the 1800-frame `sdb_throw` run take the fast path, and the WAV
-reproduces the pre-fast-path baseline **to the digit** (1,437,568 / 1,437,537
-samples, RMS 969.2 / 978.6, peak 7,045 / 7,080, all four band shares, centroid
-2596 / 2992 Hz, correlation 0.997821 at lag 0). Any future engine change that
-batches the output clock needs the same treatment, and the gate that sees it is
-`tools/audio/wav_compare.py` against the numbers above — not the hash compare.
-
-**Re-rolled for the `e8091c8` pin.** The patch was written against an older base
-and stopped applying cleanly long before that; `setup.sh` treats a failed
-`git apply --check` as "already applied or conflicts" and **skips silently**, so
-the band-limited audio was not in the tree at all while the build log said
-nothing. Re-rolled against `e8091c8` and verified by applying all five patches,
-in order, to a pristine `git archive e8091c8` and diffing the result against the
-working tree (identical). If a patch ever needs a 3-way merge again, re-roll it
-— do not leave the set depending on `git apply --3way`.
-
-**Heading for upstream.** A generic opt-in audio mode, not a game hook: the
-engine's existing console output stage, channel clocks and mixer are shared.
-The kernel is **clean-room** from the sampling theorem and the standard
-four-term Blackman-Harris window; no `blip_buf`, Blargg or other copyleft
-source is used or copied.
-
-**Evidence.** `cyc_console_audio_test` (183 checks: in-band gain, alias
-rejection, and machine state across the four combinations); an 1800-frame
-`sdb_throw` A/B where explicit legacy is byte-identical to the pre-change WAV;
-`docs/research.md` §37; `tools/audio/`.
-
-### 004-game-ui-overlay-hook
-
-**What.** Two fields on `CycHostExtras` — `ui_is_open` and `ui_render` — and
-three call sites in the engine's recomp-ui layer (`cyc_ui_imgui.cpp` and
-`cyc_ui_menu.c`). When `ui_is_open` returns true (default NULL → false):
-`cyc_ui_menu_open()` reports the menu as open (pausing the game), `cyc_ui_nav()`
-passes keyboard/controller navigation through to ImGui instead of the runtime
-menu, `cyc_ui_render()` skips its early-out and calls `ui_render()` between
-`ImGui::NewFrame()` and `ImGui::Render()`.
-
-**Why.** The cycle host's ImGui overlay is built into the engine
-(`cyc_ui_imgui.cpp`), which hardcodes the `cyc_state_ui` browser. A game with a
-dynamic in-game browser (not a static engine slot) has no way to render an
-ImGui window: its `HOST_EXTRAS` sources are C, the ImGui context is C++ only,
-and the host never calls into game code from `cyc_ui_render`. This patch
-closes the gap with one pair of callbacks and three two-line call sites.
-
-**Blast radius.** Both callbacks default to NULL/0. `cyc_ui_render` guards on
-non-NULL before calling; `cyc_ui_menu_open` and `cyc_ui_nav` guard on
-`ui_is_open` being non-NULL before checking it. A game that sets neither gets
-byte-identical behaviour. The `cyc_ui_menu.c` `run_action` change adds a
-post-callback check (if the game opened an overlay, close the runtime menu)
-that only fires when `ui_is_open` is non-NULL and returns true after a
-`run_action` that succeeded — it does not change the return value or the
-control flow for any other row.
-
-**Heading for upstream.** A minimal, generic game-overlay hook for the cycle
-host's ImGui pipeline: one opt-in callback pair, three guarded call sites.
-The `run_action` close-on-open mirrors the existing `cyc.states` /
-`cyc.rewind` pattern (line 368-371 of `cyc_ui_menu.c`).
+**Gate status on `2cd4149`.** The upstream binary
+(`cyc_window_overlay`) builds. Its CTest harness does not run at this pin
+for an unrelated upstream reason: `tools/cyc/test_cyc_overlay.py` (and
+several sibling window tests) invoke `fds_hle_fixtures.py`, which no
+longer exists in the tree (the disk tests now expect it via
+`NESRECOMP_TEST_DISK_TOOLS`). The SDB side is exercised by building both
+cartridges against the upstream fields and by windowed runs of the demo
+browser's host path; the pause/navigation assertions themselves were
+upstream's at merge time and need their fixture restored to re-run.
 
 ### 005-launcher-language
 
 **What.** One field on `CycSettings` — `language_index` — a `[Display] Language`
 key in `config.ini` (load and save), the transfer of that field to and from
-`RecompLauncherCSettings` in `cyc_ui_launcher.c`, a two-entry language list
-(`Japanese`, `English`) declared on the launcher's game info, and one
+`RecompLauncherCSettings` in `cyc_ui_launcher.c`, two borrowed-list fields on
+`CycHostExtras` (`language_labels`/`num_languages`) that the launcher copies
+into its game info when a game declares them, and one
 `setenv("SDB_LANGUAGE", …)` after the launcher closes so the game can read the
 player's choice without a new host option.
 
@@ -224,13 +164,34 @@ had no settings field to carry the choice in or out. Every game project that
 localizes would otherwise have to patch the same four places.
 
 **Blast radius.** `language_index` defaults to 0 and is only transferred when
-the launcher runs. `gi.num_languages` is 0 unless a game sets it, so the row
-does not appear and `[Display] Language` is written as `0` — a value no other
-key or code path reads. A game that does not localize is byte-identical.
+the launcher runs. The row appears only for a game that declares labels in its
+extras; `[Display] Language` is written as `0` either way — a value no other
+key or code path reads. A game that declares no list is byte-identical.
+
+**In this project the row is the Japanese cartridge's alone.** The USA game
+is already English and `sdb_text` applies only to the JP image, so declaring
+the list unconditionally (as the pre-`2cd4149` patch did) showed a Language
+row on the USA build that did nothing. The JP build now declares the labels
+from `sdb_host_extras.c` under `SDB_JP`, which the root `CMakeLists.txt`
+defines only for the `game.jp.toml` configuration; the USA build declares
+none. Measured on the new pins: the capitalized label strings exist in the
+JP binary and not in the USA binary; a JP windowed run writes
+`Language = 0` to a fresh config; and `SDB_LANGUAGE=english` produces a
+frame-log byte-identical to `--language english` (the unit's own gate,
+`tools/text/check_translation.py`, passes JA vs EN over 4,000 frames of
+`sdb_jp_vs2p`). The row itself was not click-driven — no X automation is
+available here — so that last inch rests on recomp-ui's model (row drawn
+iff `num_languages > 0`; commit copies the whole settings struct).
+
+**Re-rolled for `2cd4149`.** `cyc_settings_default()` now memsets the struct,
+so the old explicit `language_index = 0` line is gone (zero is the memset);
+the launcher file grew its game-info fields around the insertion points but
+every hunk landed in the same place semantically.
 
 **Heading for upstream.** A generic localization carrier for the cycle host's
-launcher: one settings field, one config key, one `setenv` hand-off. The
-launcher side already exists in recomp-ui and is not touched by this patch.
+launcher: one settings field, one config key, one extras declaration, one
+`setenv` hand-off. The launcher side already exists in recomp-ui and is not
+touched by this patch.
 
 ### 006-controller-clock-during-extra-scanlines
 
@@ -261,6 +222,20 @@ no game's machine state can move. The APU's audio path is untouched
 (`apu_cycle()` is unchanged), so the frozen-audio contract of the extra lines
 still holds.
 
+**Re-rolled for `2cd4149`.** The controller half now lives in
+`apu_cycle_run()`, and its latch block sits under an `if (!apu.put)` gate
+that did not exist at the old pin. The re-roll keeps the standalone
+ungated: `apu.put` never toggles inside the extra window, so gating on it
+would latch only when the window froze on a get half. Ungated, the latch
+lands at most a cycle earlier than stock; while the strobe is low both
+forms only clear `apu.strobed`, which the `$4016` write and the read path
+also clear. `clock_cpu_devices()` now calls `apu_clock()` (which may defer
+to the operation scheduler), but the `else` still calls the standalone
+directly — during the extra window there is no deferred APU work to
+account, and the beanball gates below were re-run green on the new pin
+(USA A-hold: `$06B2=0x80` with `$F5=0x80` at frame 201, no `$EF`; JP: real
+START at 998 lands at 1003, nothing at 659).
+
 **Evidence.** `tas/vectors/sdb_beanball.input` (USA) and
 `tas/vectors/sdb_jp_beanball.input` (Japan), headless, `--ram-init zeros`:
 
@@ -278,140 +253,118 @@ lines are meant to freeze. The natural upstream shape is to split the
 controller clock out of `apu_cycle()` and call it on both paths, which is what
 this patch does.
 
+### 007-game-default-audio-synthesis
+
+**What.** One field on `CycHostExtras` — `audio_synthesis_default`, a
+`CycAudioSynthesis` value whose zero is the engine default (legacy) — and a
+four-line seed in `cyc_sdl_prelaunch()`: before `config.ini` is loaded, the
+host copies the declared default into `s_set.audio_synthesis`. The load then
+overwrites it only if the file actually carries an `[Audio] Synthesis` key.
+
+**Why.** PR #93 made synthesis a saved setting applied by
+`apply_settings()` — including once at window creation. A game that asks for
+band-limited synthesis in its `power_on` (as SDB has since patch 003) is
+therefore overridden by the setting's legacy default in the window, while
+headless honours the request: the same binary has two sounds depending on
+host. Measured on `2cd4149` before this patch: windowed TCP state read
+`audio_synthesis=legacy` with SDB's band-limited request outstanding.
+Every localizing-by-sound title that ships a preferred synthesis hits the
+same gap.
+
+**Blast radius.** The field's zero value is today's behaviour for every
+game that does not set it, and the seed runs before the load, so a saved
+`Synthesis` key — the player's menu choice — always wins over the title's
+declaration. Nothing else reads the field.
+
+**Evidence.** Dev build (TCP debug), hidden window, USA cartridge:
+fresh config with no `Synthesis` key → `audio_synthesis=band-limited`;
+config carrying `Synthesis = legacy` → `legacy`. Headless is untouched
+(the seed lives in the windowed prelaunch; `sdb_power_on`'s request still
+governs there, and the 1800-frame hash/WAV A/B numbers are unchanged).
+
+**Heading for upstream.** The companion to PR #93 the selector always
+needed: a title's declared default, below the player's saved choice.
+
 ## Example commit messages (if upstreamed)
 
 Each patch is self-contained and ready to be submitted as a single PR. The
 commit message for each should read roughly like this.
 
-### 001-voxel-screen-sprite-shadows-toggle
+### 005-launcher-language
 
 ```
-voxel_screen_profile: let a game profile turn sprite contact shadows off
+cyc launcher: carry a Language choice from config to the game
 
-The adapter unconditionally registers the hardcoded screen_sprite_shadow
-callback (one contact shadow per sprite piece, 0.60 scale / 0.32 opacity),
-and the renderer's only off-switch is a NULL callback or zero strength. A
-game profile had no way to suppress them.
+recomp-ui draws a Language row and persists language_index in
+RecompLauncherCSettings, but draws nothing when GameInfo.num_languages
+is 0 and the cycle host had no settings field to carry the choice in or
+out. Every localizing title would otherwise patch the same four places.
 
-Add a `suppress_sprite_shadows` field to NesVoxelScreenProfile and gate the
-callback in nes_voxel_screen_update:
+Add CycSettings.language_index ([Display] Language in config.ini),
+transfer it in to_launcher/from_launcher, pass a title-declared label
+list (CycHostExtras.language_labels) into the launcher's game info, and
+export the choice in the environment after the launcher closes.
 
-    scene.sprite_shadow = profile->suppress_sprite_shadows
-        ? NULL : screen_sprite_shadow;
-
-A zero-initialized profile keeps the existing behaviour (shadows drawn), so
-no existing title moves. Super Dodge Ball's pieces sit in tight 8-px
-groups -- a character is 2x4 pieces across 16x32 px -- so the per-piece
-shadows read as four separate dark blocks under each character; its profile
-sets the field.
-
-Strictly additive: one field, one line, no change to a profile that does
-not ask.
+A title that declares no list draws no row and behaves exactly as
+before; the key persists as 0, which nothing else reads.
 ```
 
-### 002-voxel-screen-keep-sprite-pixels
+### 006-controller-clock-during-extra-scanlines
 
 ```
-voxel_screen_profile: let a profile keep the source pixels under sprites
+cyc apu: clock the controller ports during the extra blank scanlines
 
-The adapter's sprite mask covers a sprite's whole OAM box, and the cell's
-dominant colour (the substitute written into a masked pixel) is computed
-from the cell's UNMASKED pixels. A cell a sprite covers completely has
-none, so the substitute falls back to the backdrop -- a hole in the floor
-that reads as a dark block beside every character.
+cyc_set_extra_scanlines() freezes the APU clock while the added lines
+run, so the audio rate the lines promise holds. The controller shift
+register lives in the APU struct and froze with it: a pad poll inside
+the window (an overclocked CPU reaches its poll there) read the same
+bit sixteen times -- measured as a spurious button press that advanced
+a menu by itself.
 
-Add a `keep_sprite_pixels` field. When it is set, a masked pixel keeps the
-source picture's pixel instead of the substitute. A profile that has put
-the game's own background under the sprites (the machine's sprite-free
-background) gets the court there, and the standing card is the only copy
-of the character.
-
-Default zero keeps today's behaviour, so no existing title moves. Strictly
-additive: one field, one branch.
+Extract the controller half of apu_cycle_run() into
+apu_controller_cycle() and call it from clock_cpu_devices() exactly
+when the audio clock is frozen. The latch is not put-gated: apu.put
+never toggles inside the window. At stock timing nothing calls it, so
+no title's machine state can move.
 ```
 
-### 003-band-limited-audio
+### 007-game-default-audio-synthesis
 
 ```
-cyc audio: add opt-in band-limited synthesis of the mixer waveform
+cyc host: let a title declare its default audio synthesis
 
-The cycle backend's audio output averages the mixer level over the ~37.3
-CPU cycles between output samples and keeps one. That boxcar decimates
-without a low-pass, so mixer edges above the output Nyquist fold back:
-a 30 kHz input leaves an 18 kHz alias at 23% of its amplitude, and 47 kHz
-leaves 1 kHz at 1.9% (measured through the engine's own test).
+apply_settings() applies the [Audio] Synthesis setting at window
+creation, before the audio device opens. A game that requested
+band-limited synthesis in its power_on is therefore overridden by the
+setting's legacy default in the window, while headless honours the
+request: one binary, two sounds.
 
-Add CYC_AUDIO_SYNTH_BAND_LIMITED, selected with
-cyc_set_audio_synthesis() before cyc_audio_enable(). Each per-cycle level
-change is convolved with a 65-tap windowed-sinc kernel (four-term
-Blackman-Harris, 256 tabulated phases, linear interpolation, unit DC per
-phase) into a delta ring. The kernel is centred on the exact sub-sample
-transition, so the output time base is unchanged; only the lookahead
-(HALF = 32 output samples, 0.67 ms at 48 kHz) is new.
-
-CYC_AUDIO_SYNTH_LEGACY remains the default and is bit-identical to the
-old path, so no existing title moves. The console output stage, channel
-clocks and nonlinear mixer are shared, and machine state is unchanged
-across the four console x synthesis combinations over 30 frames. In-band
-gain is unchanged (1 kHz within 0.2%); 30 kHz and 47 kHz aliases fall
-below 1e-6.
+Add CycHostExtras.audio_synthesis_default (zero is the engine default)
+and seed s_set.audio_synthesis from it in cyc_sdl_prelaunch() before
+config.ini loads. A saved Synthesis key overwrites the seed, so the
+player's menu choice always wins; a title that declares nothing
+behaves exactly as today.
 ```
-
-### Notes on 001 and 002
-
-- Both patches are strictly additive: a zero-initialized profile behaves
-  exactly as it did before (001 because the flag is a *suppress*, 002
-  because zero keeps the substitute). That is the discipline applied here
-  after the first version of 001 turned the shadows off for everyone.
-- Both change the struct layout (two new fields), so any positional
-  initializer of `NesVoxelScreenProfile` breaks at compile time rather
-  than silently. There is no other consumer of the struct in the tree today
-  (`grep` finds none), so there is no build breakage to land.
-- They are independent: 001 can be taken alone (it touches only the
-  adapter's callback line), and 002 can be taken alone (it touches only
-  the adapter's tile sampler). Taking both gives a profile the full set
-  of controls over how its picture is turned into a floor.
-- The docs in `docs/VOXEL_RENDERER.md` describe `sprite_shadow` as a
-  per-game policy callback; 001 is the profile switch that doc implies. 002
-  adds a genuinely new control and would need a line there.
-- Evidence for both is in `docs/diorama.md` (the v0 profile section and
-  the traps) and in the project's own captures: the dark blocks under the
-  characters are the masked cells, and the contact shadows read as four
-  separate dark blocks because a character is 2x4 pieces across 16x32 px.
-- If upstream prefers shadows by default, 001's natural landing is an
-  explicit enum (`sprite_shadows = DEFAULT | ON | OFF`) rather than a
-  suppress flag; the current form is the smallest change that preserves
-  the old behaviour.
-
-### Note on 003
-
-- The default is the proof of no regression: `CYC_AUDIO_SYNTH_LEGACY` is
-  value zero, and `cyc_audio_enable()` copies the request only when audio
-  starts, so no existing title's samples move. The SDB A/B confirms it
-  byte-for-byte, not just by inspection.
-- The lookahead is a property of a causal implementation of a symmetric
-  kernel, not a second timing model. A reader comparing sample counts sees
-  `N - (HALF - 1)` samples over the same frame count and a first sample that
-  still corresponds to output time 0.
-- If upstream already has a resampler preference, the mode belongs behind
-  that API rather than a second one. The synthesizer itself is independent of
-  any buffer library: it needs only the per-cycle level, the output rate and
-  a delta ring.
 
 | Patch | Upstream PR | What it is now |
 |---|---|---|
+| `001-voxel-screen-sprite-shadows-toggle` + `002-voxel-screen-keep-sprite-pixels` | [#92](https://github.com/mstan/nesrecomp/pull/92) | `suppress_sprite_shadows` and `keep_sprite_pixels` on `NesVoxelScreenProfile`. The `.c` hunks are byte-identical to ours; upstream appends the fields at the **end** of the struct (ours were mid-struct) so positional initializers keep their meaning, and adds `cyc_voxel_profile_test` pinning that. Safe here: SDB assigns by field after a `memset`. |
+| `003-band-limited-audio` | [#93](https://github.com/mstan/nesrecomp/pull/93) | The synthesizer is ours, unchanged (`CYC_AUDIO_SYNTH_BAND_LIMITED`, `audio_band_advance()` through the constant-output fast path). Upstream added a saved selector on top — `[Audio] Synthesis`, a menu row, `apply_settings()` re-applying it — whose window-creation pass overrides a game's requested synthesis with the legacy default. Patch 007 below is the follow-up that closes that gap. |
+| `004-game-ui-overlay` | [#94](https://github.com/mstan/nesrecomp/pull/94) | `ui_is_open`/`ui_render` on `CycHostExtras` with the same three guarded call sites. A strict superset: upstream also toggles ImGui's keyboard/gamepad navigation flags while a game overlay is open. (Its CTest harness no longer runs at the current pin — `fds_hle_fixtures.py` moved out of tree.) |
 | `006_ppu_overclock_mmc1` | [#66](https://github.com/mstan/nesrecomp/pull/66) | `cyc_extra_scanlines_supported()` accepts mapper 1 as well as 4. Upstream took it and went further: the `--extra-scanlines` refusal now reads *"requires an MMC1 or MMC3 cartridge"*, and `runner/cyc/PROJECTS.md` documents both boards. |
 | `007_window_vsync` | [#67](https://github.com/mstan/nesrecomp/pull/67) | `[Display] VSync` in `config.ini`, `gi.has_vsync` lighting up the launcher's Graphics row. **Upstream rewrote the implementation** rather than taking ours: the renderer is created without `SDL_RENDERER_PRESENTVSYNC` and the setting is applied at run time with `SDL_RenderSetVSync()` (SDL 2.0.18+), so fast-forward and uncapped runs can turn blocking presents off. It also decoupled the guest's frame deadline from the display (`runner/cyc/cyc_frame_pacing.h`, with a unit test). Ours set the flag at renderer creation, which cannot be undone. |
 | `008_rom_read_substitution` | [#69](https://github.com/mstan/nesrecomp/pull/69) | `cyc_mod_set_rom_read_override()` and a table consulted on every ROM-space CPU read, from `hw_bus_read()` and from `hw_read_rom()`. Our `cyc_mod.c`/`cyc_mod.h` are byte-identical to upstream's. Upstream also carried a hunk **our patch did not have**: `runner/cyc/cpu6502.h` had to start using `hw_read_rom()`'s return value. |
 
-**This project's upstream PRs are five, not three.** PRs
+**This project's upstream PRs are eight, not three.** PRs
 [#21](https://github.com/mstan/nesrecomp/pull/21) and
 [#22](https://github.com/mstan/nesrecomp/pull/22) — the NES-to-runner PPUMASK
 bit translation layer, and forcing rendering on when it is enabled — were
 merged upstream in September 2026, before this project carried any patch at
 all, and they touch `runner/src/runtime.c` (the legacy function-level runner,
 retired here in 2026-10) rather than the cycle backend. Upstream later revised
-#22's forcing (commit `a671d53`). The full attribution is in `NOTICE.md`.
+#22's forcing (commit `a671d53`). PRs #92–#94 (2026-11-08) are patches
+001–004 above, taken upstream by their author and deleted here at the
+`2cd4149` pin bump. The full attribution is in `NOTICE.md`.
 
 ### The lesson from 008, and why it is worth a line here
 
