@@ -133,6 +133,11 @@ cp -r "${BUILD_DIR}/assets" "${APPDIR}/usr/bin/assets"
 # switched on) and is written at run time into the writable copy.
 mkdir -p "${APPDIR}/usr/bin/mods"
 cp -r "${BUILD_DIR}/mods/packages" "${APPDIR}/usr/bin/mods/packages"
+# The engine stages its nesrecomp.developer.replay package beside the
+# executable. It is a developer diagnostic, not one of this port's mods, and
+# must not ship in any release payload -- the layout test's mod inventory
+# below (correctly) rejects it.
+rm -rf "${APPDIR}/usr/bin/mods/packages/nesrecomp.developer.replay"
 cp -r "${BUILD_DIR}/cheats" "${APPDIR}/usr/bin/cheats"
 # Without this the English selection patches the font and rewrites nothing:
 # the kana screens render as Latin-glyph soup ("weird mix of Latin and

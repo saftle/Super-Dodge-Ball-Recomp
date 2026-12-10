@@ -16,6 +16,11 @@ finish-args:
   - --socket=x11
   - --socket=wayland
   - --device=dri
+  # Sound: without the PulseAudio socket no SDL audio driver initializes in
+  # the sandbox (no ALSA device, no JACK server either) and SDL_Init fails
+  # outright with "SDL initialization failed: Can't open JACK client" --
+  # measured on a desktop launch of this app.
+  - --socket=pulseaudio
   # The player's own copy of the cartridge. Read-only: the game writes only
   # into its own data directory.
   - --filesystem=home:ro
@@ -48,6 +53,10 @@ modules:
       - install -d /app/bin/assets /app/bin/mods /app/bin/cheats /app/bin/text /app/bin/licenses
       - cp -r build/assets/. /app/bin/assets/
       - cp -r build/mods/packages /app/bin/mods/packages
+      # The engine stages its nesrecomp.developer.replay package beside the
+      # executable at build time. It is a developer diagnostic, not one of
+      # this port's mods, and must not ship in any release payload.
+      - rm -rf /app/bin/mods/packages/nesrecomp.developer.replay
       - cp -r build/cheats/. /app/bin/cheats/
       # The JP build's English text sidecar; without it the English selection patches the font and rewrites nothing.
       - cp -r build/text/. /app/bin/text/
@@ -67,7 +76,17 @@ modules:
       - sed -e "s/@VERSION@/$(head -n 1 VERSION | tr -d '[:space:]')/g" -e "s/@EXE@/$(cat tools/release/exe.name)/g" -e 's|@PAYLOAD@|.|g' -e 's|@SLUG@|super-dodge-ball-recomp|g' tools/release/appimage/AppRun.in > /app/bin/AppRun
       - chmod 0755 /app/bin/AppRun
       - install -d /app/share/applications /app/share/metainfo /app/share/icons/hicolor/256x256/apps
-      - sed "s|@EXE@|$(cat tools/release/exe.name)|g" tools/release/flatpak/org.saftle.SuperDodgeBallRecomp.desktop > /app/share/applications/org.saftle.SuperDodgeBallRecomp.desktop
+      # The desktop Exec must name AppRun, NOT the exe. flatpak-builder
+      # derives --command from the desktop file's Exec= token, and the
+      # measured exported line with the exe name substituted was:
+      #   Exec=/usr/bin/flatpak run ... --command=SuperDodgeBallRecomp org.saftle.SuperDodgeBallRecomp
+      # That runs /app/bin/SuperDodgeBallRecomp directly from the read-only
+      # payload, bypassing AppRun and its writable copy, so a desktop launch
+      # fails at startup with "mods: cannot write mod state". (`flatpak run`
+      # uses the manifest `command: AppRun` and masks the bug.) Substituting
+      # AppRun makes the exported line read --command=AppRun. Do not
+      # "simplify" this back to the exe name. The template stays Exec=@EXE@.
+      - sed "s|@EXE@|AppRun|g" tools/release/flatpak/org.saftle.SuperDodgeBallRecomp.desktop > /app/share/applications/org.saftle.SuperDodgeBallRecomp.desktop
       - install -Dm644 tools/release/flatpak/org.saftle.SuperDodgeBallRecomp.metainfo.xml /app/share/metainfo/org.saftle.SuperDodgeBallRecomp.metainfo.xml
       - install -Dm644 docs/assets/icon.png /app/share/icons/hicolor/256x256/apps/org.saftle.SuperDodgeBallRecomp.png
     sources:

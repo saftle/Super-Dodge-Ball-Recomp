@@ -325,6 +325,15 @@ The manifest's `command:` is a **bare name**: flatpak-builder resolves it
 inside `/app/bin`, so `command: AppRun` finds `/app/bin/AppRun` and
 `command: bin/AppRun` does not.
 
+Sound needs `--socket=pulseaudio` in `finish-args` (measured here):
+without it no SDL audio driver initializes in the sandbox — no Pulse
+socket, no ALSA device, no JACK server — and the engine's all-or-nothing
+`SDL_Init(SDL_INIT_AUDIO)` fails the launch with *"SDL initialization
+failed: Can't open JACK client"* (the last driver tried). `AppRun`
+additionally prefers `SDL_AUDIODRIVER=pulse` inside the Flatpak when the
+variable is unset, so the granted socket is the driver that gets used
+rather than a JACK probe racing PipeWire's readiness.
+
 Building the Flatpak is also the **strictest compiler gate in the project**:
 the SDK's GCC is newer than a typical desktop's, and it rejected a callback
 signature that every local compiler had only warned about.

@@ -135,14 +135,22 @@ def find_executable(build_dir: Path, platform: str, exe_name: str) -> Path:
         f"{', '.join(str(c) for c in candidates)}). Build it first.")
 
 
-def copy_tree(src: Path, dst: Path, skip_names: set[str] | None = None) -> int:
-    """Copy a directory tree, skipping named files. Returns the file count."""
+def copy_tree(src: Path, dst: Path, skip_names: set[str] | None = None,
+              skip_top_dirs: set[str] | None = None) -> int:
+    """Copy a directory tree, skipping named files. Returns the file count.
+
+    skip_top_dirs names top-level directories of src whose whole subtree is
+    left out (used for the engine-staged developer replay package, below).
+    """
     skip_names = skip_names or set()
+    skip_top_dirs = skip_top_dirs or set()
     count = 0
     for path in sorted(src.rglob("*")):
         if path.is_dir():
             continue
         if path.name in skip_names:
+            continue
+        if path.relative_to(src).parts[0] in skip_top_dirs:
             continue
         target = dst / path.relative_to(src)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -358,11 +366,16 @@ def main() -> int:
     copy_tree(assets, stage / "assets")
 
     # 4. mod packages -- the manifests only. state.toml is the player's
-    #    selection, not part of the release.
+    #    selection, not part of the release. The engine stages its
+    #    nesrecomp.developer.replay package beside the executable too, but
+    #    that is a developer diagnostic, not one of this port's mods, and
+    #    must not ship in any release payload (tarball, ZIP, AppImage or
+    #    Flatpak alike).
     packages = exe_dir / "mods" / "packages"
     if not packages.is_dir():
         die(f"no mod packages at {packages}")
-    copy_tree(packages, stage / "mods" / "packages")
+    copy_tree(packages, stage / "mods" / "packages",
+              skip_top_dirs={"nesrecomp.developer.replay"})
 
     # 5. cheats -- the file named after THIS cartridge. A Japanese build has
     #    none: sdb_cheats_load_default() looks for

@@ -144,6 +144,9 @@ mkdir -p "${runtime}/mods/packages/user.example/1.0.0"
 printf 'user-owned\n' > "${runtime}/mods/packages/user.example/1.0.0/marker.txt"
 printf 'user-state\n' > "${runtime}/mods/state.toml"
 printf '[Display]\nWindowScale = 3\n' > "${runtime}/config.ini"
+mkdir -p "${runtime}/saves"
+printf 'user-save\n' > "${runtime}/saves/marker.txt"
+printf 'user-keybinds\n' > "${runtime}/keybinds.ini"
 # Pretend the installed payload is an older version, so the next run
 # refreshes it.
 printf '0.0.0\n' > "${runtime}/.payload-version"
@@ -154,6 +157,10 @@ run_app
     echo "the refresh left no mod state" >&2; exit 1; }
 grep -q "WindowScale = 3" "${runtime}/config.ini" || {
     echo "AppRun overwrote the user's settings" >&2; exit 1; }
+[ "$(cat "${runtime}/saves/marker.txt")" = "user-save" ] || {
+    echo "AppRun lost the user's saves across the refresh" >&2; exit 1; }
+[ "$(cat "${runtime}/keybinds.ini")" = "user-keybinds" ] || {
+    echo "AppRun lost the user's keybinds.ini across the refresh" >&2; exit 1; }
 
 # 4. The payload itself was not modified.
 (cd "${appdir}" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "${after}"

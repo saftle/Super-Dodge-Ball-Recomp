@@ -15,7 +15,8 @@
 # .AppImage when that directory is writable and in the user's data
 # directory otherwise. The copy is refreshed when the AppImage's version
 # changes, and the player's own state (config.ini, mods/state.toml, any
-# mod packages they installed) is carried across the refresh.
+# mod packages they installed, saves/ and keybinds.ini) is carried across
+# the refresh.
 #
 # @VERSION@, @EXE@, @PAYLOAD@ and @SLUG@ are substituted when the AppImage is
 # built. @PAYLOAD@ is the directory inside the bundle that holds the game
@@ -39,6 +40,28 @@ PAYLOAD="@PAYLOAD@"
 ROMDIR=""
 if [ -n "${APPDIR:-}" ] && [ "$HERE" = "$APPDIR" ] && [ -n "${APPIMAGE:-}" ]; then
     ROMDIR="$(dirname "$APPIMAGE")"
+fi
+
+# The engine anchors its settings beside $APPIMAGE when it is set:
+# cyc_settings_default_path() puts config.ini -- and, derived from it, the
+# mods/ catalog -- next to the .AppImage file instead of next to the
+# executable (and the save/keybind code does the same for saves/ and
+# keybinds.ini). Left set, the Mods screen therefore comes up empty out of
+# the writable copy, which is where the shipped packages live. ROMDIR is
+# resolved above, so unset it now and let /proc/self/exe -- the writable
+# copy -- anchor everything.
+unset APPIMAGE
+
+# Sound in the Flatpak sandbox: with only the manifest's pulseaudio socket
+# to reach a server, prefer Pulse explicitly (the manifest grants
+# --socket=pulseaudio). Without a preference SDL's driver walk can end on
+# JACK -- "SDL initialization failed: Can't open JACK client" was measured
+# on a desktop launch when neither Pulse nor a JACK server came up -- and
+# SDL_Init treats audio as all-or-nothing. Scoped to the Flatpak, where
+# FLATPAK_ID is set; an AppImage launch keeps the host's own driver order.
+if [ -n "${FLATPAK_ID:-}" ] && [ -z "${SDL_AUDIODRIVER:-}" ]; then
+    SDL_AUDIODRIVER=pulse
+    export SDL_AUDIODRIVER
 fi
 
 # recomp-ui spawns HOST tools (zenity, kdialog) for the file picker. Those
@@ -80,10 +103,20 @@ if [ ! -x "$RUNTIME/$EXE" ] || [ "$INSTALLED_VERSION" != "$VERSION" ]; then
 
     # Carry the player's own state across the refresh. The payload holds only
     # the release's own manifests, so these are the only things that can be
-    # the player's: the settings file, the mod state, and any package the
-    # player installed.
+    # the player's: the settings file, the mod state, any package the
+    # player installed, their saves and their legacy keybinds. saves/ and
+    # keybinds.ini ride along because unsetting APPIMAGE (above) re-anchors
+    # them from beside the .AppImage into this writable copy -- without
+    # carrying them across, a refresh would strand them in the old copy.
     if [ -f "$RUNTIME/config.ini" ]; then
         cp -a "$RUNTIME/config.ini" "$STAGE/config.ini" 2>/dev/null
+    fi
+    if [ -f "$RUNTIME/keybinds.ini" ]; then
+        cp -a "$RUNTIME/keybinds.ini" "$STAGE/keybinds.ini" 2>/dev/null
+    fi
+    if [ -d "$RUNTIME/saves" ]; then
+        mkdir -p "$STAGE/saves"
+        cp -a "$RUNTIME/saves/." "$STAGE/saves/" 2>/dev/null
     fi
     if [ -f "$RUNTIME/mods/state.toml" ]; then
         cp -a "$RUNTIME/mods/state.toml" "$STAGE/mods/state.toml" 2>/dev/null
