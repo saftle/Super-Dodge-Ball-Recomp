@@ -12,9 +12,10 @@
 
 > **Not an emulator.** The cartridge's 6502 machine code is translated to C at build time and executed natively against a cycle-accurate model of the console. It boots, it plays, and its memory state is byte-for-byte identical to an accurate emulator's from power-on through team select.
 
-**Both cartridges are fully playable start to finish** — title, menus, team select,
-every round and the level-switch screens — throws land, damage numbers show, HUD and
-menus render. All enhancements are optional, off-by-default mods.
+**Both cartridges are fully playable start to finish, and both have been beaten
+numerous times** — title, menus, team select, every round and the level-switch
+screens — throws land, damage numbers show, HUD and menus render. All enhancements
+are optional, off-by-default mods.
 
 You bring the ROM. Nothing from the cartridge ships here.
 
@@ -50,7 +51,7 @@ You bring the ROM. Nothing from the cartridge ships here.
 
 | | |
 |---|---|
-| **Playable** | both cartridges, start to finish — title, menus, team select, every round, and the stage-clear and level-switch screens; throws land, damage numbers show, HUD and menus render |
+| **Playable** | both cartridges, start to finish (both beaten numerous times) — title, menus, team select, every round, and the stage-clear and level-switch screens; throws land, damage numbers show, HUD and menus render |
 | **Verified against** | MesenCE 2.2.1 — 400 frames of RAM, OAM, palette and CIRAM byte-exact from boot · blargg CPU suite 25/25 · JP build verified the same way (600 frames, plus all five widescreen gates) |
 | **Mods** | 6, all **off by default** — flicker removal, widescreen (with margin sprites), PPU overclocking, CRT/composite, upscaler, and the highly experimental diorama |
 | **Audio** | band-limited step synthesis by default; the legacy box average is one env var away (`SDB_AUDIO_SYNTH=legacy`) |
@@ -112,17 +113,20 @@ State bytes decide; pixels don't. Cross-renderer RGB never matches exactly becau
 
 Prebuilt binaries are published on the
 [releases page](https://github.com/saftle/Super-Dodge-Ball-Recomp/releases).
-The 1.0.0 release provides **both cartridges** — the USA original and the
-Japanese Nekketsu Koukou Dodgeball-bu:
+The 1.0.1 release provides **both cartridges** — the USA original and the
+Japanese Nekketsu Koukou Dodgeball-bu. Both are confirmed fully playable and
+have been beaten numerous times. 1.0.1 is a packaging fix release: it fixes
+the Flatpak desktop-entry launch (the "cannot write mod state" failure) and
+the sandbox audio failure ("Can't open JACK client") found after 1.0.0:
 
 | Cartridge | File pattern | What it needs |
 |---|---|---|
-| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.0-*.AppImage` | nothing — one file: `chmod +x` it and run it |
-| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.0-*.tar.gz` | SDL2 and OpenGL |
-| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.0-*.zip` | nothing — unpack and run `SuperDodgeBallRecomp.exe` |
-| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.0-*.AppImage` | nothing — one file: `chmod +x` it and run it |
-| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.0-*.tar.gz` | SDL2 and OpenGL |
-| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.0-*.zip` | nothing — unpack and run `SuperDodgeBallRecomp.exe` |
+| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.1-*.AppImage` | nothing — one file: `chmod +x` it and run it |
+| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.1-*.tar.gz` | SDL2 and OpenGL |
+| Super Dodge Ball (USA) | `super-dodge-ball-recomp-1.0.1-*.zip` | nothing — unpack and run `SuperDodgeBallRecomp.exe` |
+| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.1-*.AppImage` | nothing — one file: `chmod +x` it and run it |
+| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.1-*.tar.gz` | SDL2 and OpenGL |
+| Nekketsu Koukou Dodgeball-bu | `nekketsu-koukou-dodgeball-bu-1.0.1-*.zip` | nothing — unpack and run `SuperDodgeBallRecomp.exe` |
 
 **No ROM is included, and none is needed to install.** Start the game and the
 launcher asks for your own copy, then verifies it against the checksum compiled
@@ -715,8 +719,9 @@ NESRECOMP_RECOMP_UI=OFF ./build_and_run.sh
 
 ## What is and is not finished
 
-**Both cartridges are fully playable.** Super Dodge Ball (USA) and Nekketsu Koukou
-Dodgeball-bu (Japan) boot, reach the title, every menu and team select, and play
+**Both cartridges are fully playable, and both have been beaten numerous times.**
+Super Dodge Ball (USA) and Nekketsu Koukou Dodgeball-bu (Japan) boot, reach the
+title, every menu and team select, and play
 complete matches end to end — including winning rounds and the stage-clear and
 level-switch screens — with throws landing, damage digits showing, and the HUD and
 menus rendering. The 8,000-frame stress run holds, and there is no known gameplay

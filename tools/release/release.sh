@@ -264,6 +264,10 @@ assemble_notes() {
             echo "Each build verifies **its own** cartridge against a checksum compiled"
             echo "into the binary; a USA archive refuses the Japanese ROM, and the other"
             echo "way round."
+            echo
+            echo "Both cartridges are confirmed **fully playable** and have been"
+            echo "**beaten numerous times** — start to finish on the USA original"
+            echo "and on the Japanese Nekketsu Koukou Dodgeball-bu."
         else
             echo "Cycle-accurate recompilation of one cartridge for Windows and Linux."
             echo "**No ROM is included** — the launcher asks for your own copy at first launch."
